@@ -1,0 +1,82 @@
+{
+  "project_info": {
+    "project_number": "978097532327",
+    "project_id": "wardly-6e795",
+    "storage_bucket": "wardly-6e795.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:978097532327:android:b2a875ee04830bcee55a82",
+        "android_client_info": {
+          "package_name": "com.example.wardly"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "978097532327-ca83a9iidi64d62a39bd3m3eo1opqjf6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARM4sClL_-UI0z_nKWOUk-wyHOHRFdI_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "978097532327-ca83a9iidi64d62a39bd3m3eo1opqjf6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "978097532327-4a9i4m8m78oenicmtuun7taofqlanuah.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.wardly"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:978097532327:android:f65589bd7b379e73e55a82",
+        "android_client_info": {
+          "package_name": "com.example.wardly_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "978097532327-ca83a9iidi64d62a39bd3m3eo1opqjf6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARM4sClL_-UI0z_nKWOUk-wyHOHRFdI_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "978097532327-ca83a9iidi64d62a39bd3m3eo1opqjf6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "978097532327-4a9i4m8m78oenicmtuun7taofqlanuah.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.wardly"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
