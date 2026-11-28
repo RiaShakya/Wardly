@@ -1,11 +1,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:wardly_app/officer/screens/login_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'citizen/onboarding/onboarding_screen.dart';
 import 'firebase_options.dart';
-import 'officer/services/app_settings.dart';
-import 'officer/services/notification_service.dart';
+import 'app_gate.dart';
+import 'shared/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,55 +15,31 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  await AppSettings.instance.loadSettings();
+  final prefs = await SharedPreferences.getInstance();
 
-  // Initialize notification service.
-  await NotificationService.instance.initialize();
+  final completed =
+      prefs.getBool('wardly_onboarding_completed') ?? false;
 
-  runApp(const WardlyApp());
+  runApp(WardlyApp(showOnboarding: !completed));
 }
 
 class WardlyApp extends StatelessWidget {
-  const WardlyApp({super.key});
+  final bool showOnboarding;
+
+  const WardlyApp({
+    super.key,
+    required this.showOnboarding,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: AppSettings.instance,
-      builder: (context, child) {
-        final settings = AppSettings.instance;
-
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          title: 'Wardly',
-
-          theme: ThemeData(
-            primarySwatch: Colors.green,
-            brightness: Brightness.light,
-            scaffoldBackgroundColor: Colors.white,
-          ),
-
-          darkTheme: ThemeData(
-            primarySwatch: Colors.green,
-            brightness: Brightness.dark,
-          ),
-
-          themeMode: settings.darkModeEnabled
-              ? ThemeMode.dark
-              : ThemeMode.light,
-
-          builder: (context, child) {
-            return MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: TextScaler.linear(settings.fontScale),
-              ),
-              child: child!,
-            );
-          },
-
-          home: const LoginScreen(),
-        );
-      },
+    return MaterialApp(
+      title: 'WARDLY',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(),
+      home: showOnboarding
+          ? const OnboardingScreen()
+          : const AppGate(),
     );
   }
 }
