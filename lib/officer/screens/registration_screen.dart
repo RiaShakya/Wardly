@@ -1,5 +1,8 @@
 
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
 import '../services/app_settings.dart';
 
 class RegistrationScreen extends StatefulWidget {
@@ -22,9 +25,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
 
+  String? selectedMunicipalityId;
+  String? selectedWard;
+
   bool agreeToTerms = false;
   bool obscurePassword = true;
   bool obscureConfirmPassword = true;
+  bool isSubmitting = false;
 
   final Color green = const Color(0xFF07834B);
 
@@ -54,7 +61,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     );
   }
 
-  void submitRegistration() {
+  // REGISTER OFFICER USING FIREBASE
+  Future<void> submitRegistration() async {
+    if (isSubmitting) return;
+
     if (!formKey.currentState!.validate()) return;
 
     if (!agreeToTerms) {
@@ -65,12 +75,102 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       return;
     }
 
-    showMessage(
-      'Registration form completed. Firebase connection is coming next.',
-      'दर्ता फाराम पूरा भयो। Firebase जडानको काम पछि गरिनेछ।',
-    );
+    setState(() {
+      isSubmitting = true;
+    });
+
+    User? createdUser;
+    bool profileSaved = false;
+
+    try {
+      // Step 1: Create Firebase Authentication account.
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+      );
+
+      createdUser = credential.user;
+
+      if (createdUser == null) {
+        throw Exception('Could not create user account.');
+      }
+
+      // Step 2: Save officer information in Firestore.
+      await FirebaseFirestore.instance
+          .collection('officers')
+          .doc(createdUser.uid)
+          .set({
+        'name': nameController.text.trim(),
+        'email': emailController.text.trim(),
+        'phone': phoneController.text.trim(),
+        'officerId': officerIdController.text.trim(),
+        'municipality': municipalityController.text.trim(),
+        'wardNumber': wardController.text.trim(),
+        'approved': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      profileSaved = true;
+
+      // Step 3: Sign out because the account is awaiting approval.
+      await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
+
+      showMessage(
+        'Registration successful! Please wait for Admin approval.',
+        'दर्ता सफल भयो! प्रशासकको स्वीकृतिको लागि प्रतीक्षा गर्नुहोस्।',
+      );
+
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      String message = 'Registration failed. Please try again.';
+
+      if (e.code == 'email-already-in-use') {
+        message = 'This email is already registered.';
+      } else if (e.code == 'weak-password') {
+        message = 'Please choose a stronger password.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email address.';
+      } else if (e.code == 'network-request-failed') {
+        message = 'Please check your internet connection.';
+      }
+
+      showMessage(
+        message,
+        'दर्ता असफल भयो। कृपया फेरि प्रयास गर्नुहोस्।',
+      );
+
+    } catch (e) {
+      // If Firestore saving fails, try to remove the
+      // newly created Authentication account.
+      if (!profileSaved && createdUser != null) {
+        try {
+          await createdUser.delete();
+        } catch (_) {
+          // Account cleanup may require another attempt.
+        }
+      }
+
+      if (!mounted) return;
+
+      showMessage(
+        'Something went wrong while saving your details. Please try again.',
+        'तपाईंको विवरण सुरक्षित गर्दा समस्या भयो। फेरि प्रयास गर्नुहोस्।',
+      );
+
+    } finally {
+      if (mounted) {
+        setState(() {
+          isSubmitting = false;
+        });
+      }
+    }
   }
 
+  // NORMAL TEXT FIELDS
   Widget buildField({
     required String label,
     required String nepaliLabel,
@@ -173,6 +273,153 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               );
             }
 
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  // MUNICIPALITY DROPDOWN
+  Widget buildMunicipalityDropdown(
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> municipalities,
+      ) {
+    final validIds = municipalities.map((doc) => doc.id).toSet();
+
+    final currentValue =
+    validIds.contains(selectedMunicipalityId)
+        ? selectedMunicipalityId
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t('Municipality', 'नगरपालिका / गाउँपालिका'),
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: currentValue,
+          isExpanded: true,
+          decoration: InputDecoration(
+            hintText: t(
+              'Select municipality',
+              'नगरपालिका छान्नुहोस्',
+            ),
+            prefixIcon: const Icon(
+              Icons.location_city_outlined,
+              color: Colors.grey,
+            ),
+            filled: true,
+            fillColor: const Color(0xFFF7F9F7),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+          items: municipalities.map((doc) {
+            final name = doc.data()['name']?.toString() ?? '';
+
+            return DropdownMenuItem<String>(
+              value: doc.id,
+              child: Text(
+                name,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: (value) {
+            if (value == null) return;
+
+            final selectedDoc = municipalities.firstWhere(
+                  (doc) => doc.id == value,
+            );
+
+            setState(() {
+              selectedMunicipalityId = value;
+              selectedWard = null;
+
+              municipalityController.text =
+                  selectedDoc.data()['name']?.toString() ?? '';
+
+              wardController.clear();
+            });
+          },
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return t(
+                'Please select a municipality',
+                'कृपया नगरपालिका छान्नुहोस्',
+              );
+            }
+            return null;
+          },
+        ),
+      ],
+    );
+  }
+
+  // WARD DROPDOWN
+  Widget buildWardDropdown(List<String> wards) {
+    final currentWard = wards.contains(selectedWard)
+        ? selectedWard
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t('Ward number', 'वडा नम्बर'),
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: currentWard,
+          isExpanded: true,
+          decoration: InputDecoration(
+            hintText: t(
+              'Select ward number',
+              'वडा नम्बर छान्नुहोस्',
+            ),
+            prefixIcon: const Icon(
+              Icons.home_work_outlined,
+              color: Colors.grey,
+            ),
+            filled: true,
+            fillColor: const Color(0xFFF7F9F7),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+          items: wards.map((ward) {
+            return DropdownMenuItem<String>(
+              value: ward,
+              child: Text(ward),
+            );
+          }).toList(),
+          onChanged: wards.isEmpty
+              ? null
+              : (value) {
+            setState(() {
+              selectedWard = value;
+              wardController.text = value ?? '';
+            });
+          },
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return t(
+                'Please select a ward number',
+                'कृपया वडा नम्बर छान्नुहोस्',
+              );
+            }
             return null;
           },
         ),
@@ -314,25 +561,90 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
                     const SizedBox(height: 18),
 
-                    buildField(
-                      label: 'Municipality',
-                      nepaliLabel: 'नगरपालिका / गाउँपालिका',
-                      hint: 'Enter municipality name',
-                      nepaliHint: 'नगरपालिका वा गाउँपालिकाको नाम राख्नुहोस्',
-                      icon: Icons.location_city_outlined,
-                      controller: municipalityController,
-                    ),
+                    // MUNICIPALITY AND WARD FROM FIRESTORE
+                    StreamBuilder<
+                        QuerySnapshot<Map<String, dynamic>>>(
+                      stream: FirebaseFirestore.instance
+                          .collection('municipalities')
+                          .orderBy('name')
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return Text(
+                            t(
+                              'Could not load municipalities. Please try again.',
+                              'नगरपालिका लोड गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+                            ),
+                            style: const TextStyle(
+                              color: Colors.red,
+                            ),
+                          );
+                        }
 
-                    const SizedBox(height: 18),
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
 
-                    buildField(
-                      label: 'Ward number',
-                      nepaliLabel: 'वडा नम्बर',
-                      hint: 'Enter your ward number',
-                      nepaliHint: 'आफ्नो वडा नम्बर राख्नुहोस्',
-                      icon: Icons.home_work_outlined,
-                      controller: wardController,
-                      keyboardType: TextInputType.number,
+                        final municipalities =
+                            snapshot.data?.docs ?? [];
+
+                        if (municipalities.isEmpty) {
+                          return Text(
+                            t(
+                              'No municipalities have been added by Admin yet.',
+                              'प्रशासकले अहिलेसम्म नगरपालिका थप्नुभएको छैन।',
+                            ),
+                            style: const TextStyle(
+                              color: Colors.grey,
+                            ),
+                          );
+                        }
+
+                        final selectedExists = municipalities.any(
+                              (doc) => doc.id == selectedMunicipalityId,
+                        );
+
+                        if (!selectedExists &&
+                            selectedMunicipalityId != null) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+
+                            setState(() {
+                              selectedMunicipalityId = null;
+                              selectedWard = null;
+                              municipalityController.clear();
+                              wardController.clear();
+                            });
+                          });
+                        }
+
+                        final selectedDocs = municipalities.where(
+                              (doc) => doc.id == selectedMunicipalityId,
+                        );
+
+                        final selectedData = selectedDocs.isEmpty
+                            ? null
+                            : selectedDocs.first.data();
+
+                        final wards = selectedData?['wards'] is List
+                            ? (selectedData!['wards'] as List)
+                            .map((ward) => ward.toString())
+                            .toList()
+                            : <String>[];
+
+                        return Column(
+                          children: [
+                            buildMunicipalityDropdown(municipalities),
+
+                            const SizedBox(height: 18),
+
+                            buildWardDropdown(wards),
+                          ],
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 18),
@@ -387,15 +699,26 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                       width: double.infinity,
                       height: 52,
                       child: ElevatedButton(
-                        onPressed: submitRegistration,
+                        onPressed:
+                        isSubmitting ? null : submitRegistration,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: green,
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor: green.withOpacity(0.6),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: Text(
+                        child: isSubmitting
+                            ? const SizedBox(
+                          height: 22,
+                          width: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                            : Text(
                           t(
                             'Submit Registration Request',
                             'दर्ता अनुरोध पेश गर्नुहोस्',
