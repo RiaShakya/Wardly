@@ -17,6 +17,9 @@ Future<void> main() async {
 
   final prefs = await SharedPreferences.getInstance();
 
+  // TEMPORARY: Reset onboarding so it appears again.
+  await prefs.remove('wardly_onboarding_completed');
+
   final completed =
       prefs.getBool('wardly_onboarding_completed') ?? false;
 

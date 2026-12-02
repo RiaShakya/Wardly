@@ -63,9 +63,7 @@ class CommunityScreen extends StatelessWidget {
               ],
             ),
           ),
-
           const SizedBox(height: 22),
-
           const Text(
             'Community Activities',
             style: TextStyle(
@@ -73,9 +71,7 @@ class CommunityScreen extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-
           const SizedBox(height: 13),
-
           for (final item in items) ...[
             Container(
               padding: const EdgeInsets.all(16),
@@ -96,8 +92,7 @@ class CommunityScreen extends StatelessWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           item.$2,

@@ -10,14 +10,16 @@ class AuthService {
 
   User? get currentUser => auth.currentUser;
 
+  // REGISTER CITIZEN
   Future<void> register({
     required String name,
     required String email,
     required String phone,
+    required String municipality,
+    required String wardNumber,
     required String password,
   }) async {
-    final credential =
-    await auth.createUserWithEmailAndPassword(
+    final credential = await auth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
@@ -26,20 +28,31 @@ class AuthService {
 
     await user.updateDisplayName(name.trim());
 
+    // Create the user model using the actual registration details.
     final userModel = UserModel(
       uid: user.uid,
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
       role: 'citizen',
+      municipality: municipality.trim(),
+      wardNumber: wardNumber.trim(),
     );
+
+    // Save the profile to Firestore.
+    final userData = userModel.toMap();
+
+    // Keep address for compatibility with existing app data.
+    userData['address'] =
+    '${municipality.trim()}, Ward No. ${wardNumber.trim()}';
 
     await db
         .collection('users')
         .doc(user.uid)
-        .set(userModel.toMap());
+        .set(userData);
   }
 
+  // LOGIN
   Future<void> login(String email, String password) async {
     await auth.signInWithEmailAndPassword(
       email: email.trim(),
@@ -47,16 +60,19 @@ class AuthService {
     );
   }
 
+  // RESET PASSWORD
   Future<void> resetPassword(String email) async {
     await auth.sendPasswordResetEmail(
       email: email.trim(),
     );
   }
 
+  // LOGOUT
   Future<void> logout() async {
     await auth.signOut();
   }
 
+  // GET LIVE USER PROFILE
   Stream<UserModel?> userStream(String uid) {
     return db.collection('users').doc(uid).snapshots().map(
           (document) {
@@ -70,6 +86,7 @@ class AuthService {
     );
   }
 
+  // FRIENDLY ERROR MESSAGES
   static String friendlyError(Object error) {
     if (error is FirebaseAuthException) {
       switch (error.code) {

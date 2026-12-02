@@ -17,6 +17,7 @@ class ReportDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: kBackground,
       appBar: AppBar(
         title: const Text('Report Details'),
       ),
@@ -26,19 +27,20 @@ class ReportDetailsScreen extends StatelessWidget {
           if (report.imageUrl != null &&
               report.imageUrl!.isNotEmpty)
             ClipRRect(
-              borderRadius: BorderRadius.circular(15),
+              borderRadius: BorderRadius.circular(16),
               child: Image.network(
                 report.imageUrl!,
                 height: 210,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                const SizedBox(
-                  height: 100,
-                  child: Center(
-                    child: Text('Image unavailable'),
-                  ),
-                ),
+                errorBuilder: (_, error, stackTrace) {
+                  return const SizedBox(
+                    height: 100,
+                    child: Center(
+                      child: Text('Image unavailable'),
+                    ),
+                  );
+                },
               ),
             ),
 
@@ -56,7 +58,7 @@ class ReportDetailsScreen extends StatelessWidget {
                       child: Text(
                         report.title,
                         style: const TextStyle(
-                          fontSize: 21,
+                          fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -67,19 +69,19 @@ class ReportDetailsScreen extends StatelessWidget {
 
                 const Divider(height: 28),
 
-                detailRow(
+                _detailRow(
                   Icons.category_outlined,
                   'Category',
                   report.category,
                 ),
 
-                detailRow(
+                _detailRow(
                   Icons.location_on_outlined,
                   'Location',
                   report.location,
                 ),
 
-                detailRow(
+                _detailRow(
                   Icons.calendar_today_outlined,
                   'Submitted',
                   report.createdAt == null
@@ -88,7 +90,7 @@ class ReportDetailsScreen extends StatelessWidget {
                       .format(report.createdAt!),
                 ),
 
-                detailRow(
+                _detailRow(
                   Icons.tag,
                   'Report ID',
                   report.id,
@@ -99,8 +101,8 @@ class ReportDetailsScreen extends StatelessWidget {
                 const Text(
                   'Description',
                   style: TextStyle(
-                    fontWeight: FontWeight.bold,
                     fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
 
@@ -108,7 +110,7 @@ class ReportDetailsScreen extends StatelessWidget {
 
                 Text(
                   report.description,
-                  style: const TextStyle(height: 1.5),
+                  style: const TextStyle(height: 1.6),
                 ),
               ],
             ),
@@ -116,19 +118,19 @@ class ReportDetailsScreen extends StatelessWidget {
 
           const SizedBox(height: 18),
 
-          buildTimeline(),
+          _buildTimeline(),
         ],
       ),
     );
   }
 
-  Widget detailRow(
+  Widget _detailRow(
       IconData icon,
       String label,
       String value,
       ) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 13),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -141,13 +143,15 @@ class ReportDetailsScreen extends StatelessWidget {
               style: const TextStyle(color: Colors.grey),
             ),
           ),
-          Expanded(child: Text(value)),
+          Expanded(
+            child: Text(value),
+          ),
         ],
       ),
     );
   }
 
-  Widget buildTimeline() {
+  Widget _buildTimeline() {
     const steps = [
       'Pending',
       'In Progress',
@@ -186,17 +190,20 @@ class ReportDetailsScreen extends StatelessWidget {
             )
           else
             ...List.generate(steps.length, (index) {
-              final completed = current >= 0 && index <= current;
+              final completed =
+                  current >= 0 && index <= current;
 
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 9),
                 child: Row(
                   children: [
                     Icon(
                       completed
                           ? Icons.check_circle
                           : Icons.radio_button_unchecked,
-                      color: completed ? Colors.green : Colors.grey,
+                      color: completed
+                          ? Colors.green
+                          : Colors.grey,
                     ),
                     const SizedBox(width: 12),
                     Text(

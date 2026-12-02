@@ -1,35 +1,71 @@
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import 'report_detail_screen.dart';
 import '../../shared/models/report_model.dart';
 import '../../shared/services/report_service.dart';
-import '../../shared/theme.dart';
 import '../../shared/widgets/status_chip.dart';
 
+import 'report_detail_screen.dart';
 import 'report_screen.dart';
 
-class MyReportsScreen extends StatelessWidget {
+const Color citizenGreen = Color(0xFF07845B);
+const Color citizenInk = Color(0xFF19352A);
+const Color citizenCream = Color(0xFFF7F8F3);
+const Color citizenMuted = Color(0xFF89968E);
+
+class MyReportsScreen extends StatefulWidget {
   const MyReportsScreen({super.key});
+
+  @override
+  State<MyReportsScreen> createState() => _MyReportsScreenState();
+}
+
+class _MyReportsScreenState extends State<MyReportsScreen> {
+  final TextEditingController _searchController =
+  TextEditingController();
+
+  String selectedFilter = 'All';
+
+  final List<String> filters = [
+    'All',
+    'Pending',
+    'In Progress',
+    'Resolved',
+  ];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
-      return const Center(
-        child: Text('Please sign in first.'),
+      return const Scaffold(
+        body: Center(child: Text('Please sign in first.')),
       );
     }
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: citizenCream,
       appBar: AppBar(
-        title: const Text('My Reports'),
+        backgroundColor: citizenCream,
+        elevation: 0,
+        title: const Text(
+          'My Reports',
+          style: TextStyle(
+            color: citizenInk,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: kPrimary,
+        backgroundColor: citizenGreen,
         foregroundColor: Colors.white,
         onPressed: () {
           Navigator.push(
@@ -47,150 +83,432 @@ class MyReportsScreen extends StatelessWidget {
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(
-              child: Text('Unable to load reports.'),
+              child: Text('Unable to load reports. Please try again.'),
             );
           }
 
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(),
+              child: CircularProgressIndicator(
+                color: citizenGreen,
+              ),
             );
           }
 
           final reports = snapshot.data ?? [];
 
-          if (reports.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(25),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          final pending = reports
+              .where((r) => r.status.toLowerCase() == 'pending')
+              .length;
+
+          final inProgress = reports.where((r) {
+            final status = r.status.toLowerCase();
+            return status == 'in progress' ||
+                status == 'in_progress';
+          }).length;
+
+          final resolved = reports
+              .where((r) => r.status.toLowerCase() == 'resolved')
+              .length;
+
+          final query = _searchController.text.toLowerCase();
+
+          final filteredReports = reports.where((report) {
+            final matchesSearch =
+                report.title.toLowerCase().contains(query) ||
+                    report.category.toLowerCase().contains(query) ||
+                    report.location.toLowerCase().contains(query);
+
+            final matchesFilter = selectedFilter == 'All' ||
+                report.status.toLowerCase() ==
+                    selectedFilter.toLowerCase();
+
+            return matchesSearch && matchesFilter;
+          }).toList();
+
+          return Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
                   children: [
-                    Icon(
-                      Icons.assignment_outlined,
-                      size: 65,
-                      color: Colors.grey,
+                    _overviewCard(reports.length),
+                    const SizedBox(height: 16),
+
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _summaryCard(
+                            'Pending',
+                            pending,
+                            Icons.pending_actions_outlined,
+                            const Color(0xFFE69A32),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _summaryCard(
+                            'In Progress',
+                            inProgress,
+                            Icons.autorenew,
+                            const Color(0xFF3986C8),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _summaryCard(
+                            'Resolved',
+                            resolved,
+                            Icons.check_circle_outline,
+                            citizenGreen,
+                          ),
+                        ),
+                      ],
                     ),
-                    SizedBox(height: 12),
-                    Text(
-                      'No reports submitted yet.',
-                      style: TextStyle(fontSize: 16),
+
+                    const SizedBox(height: 22),
+
+                    const Text(
+                      'Find Your Reports',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: citizenInk,
+                      ),
                     ),
-                    SizedBox(height: 6),
-                    Text(
-                      'Your submitted reports will appear here.',
-                      textAlign: TextAlign.center,
+
+                    const SizedBox(height: 12),
+
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: 'Search complaints...',
+                        prefixIcon: const Icon(
+                          Icons.search,
+                          color: citizenMuted,
+                        ),
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding:
+                        const EdgeInsets.symmetric(vertical: 14),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
                     ),
+
+                    const SizedBox(height: 14),
+
+                    Wrap(
+                      spacing: 8,
+                      children: filters.map((filter) {
+                        final selected = selectedFilter == filter;
+
+                        return ChoiceChip(
+                          label: Text(filter),
+                          selected: selected,
+                          onSelected: (_) {
+                            setState(() {
+                              selectedFilter = filter;
+                            });
+                          },
+                          selectedColor: citizenGreen,
+                          backgroundColor: Colors.white,
+                          labelStyle: TextStyle(
+                            color: selected
+                                ? Colors.white
+                                : citizenInk,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          side: BorderSide.none,
+                        );
+                      }).toList(),
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    Row(
+                      mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'My Complaint List',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: citizenInk,
+                          ),
+                        ),
+                        Text(
+                          '${filteredReports.length} results',
+                          style: const TextStyle(
+                            color: citizenMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    if (filteredReports.isEmpty)
+                      _emptyState(
+                        reports.isEmpty
+                            ? 'No reports submitted yet.'
+                            : 'No matching reports found.',
+                        reports.isEmpty
+                            ? 'Your submitted reports will appear here.'
+                            : 'Try another search or status filter.',
+                      )
+                    else
+                      ...filteredReports.map(
+                            (report) => Padding(
+                          padding: const EdgeInsets.only(bottom: 13),
+                          child: _reportCard(context, report),
+                        ),
+                      ),
                   ],
                 ),
               ),
-            );
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: reports.length,
-            separatorBuilder: (_, index) =>
-            const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final report = reports[index];
-
-              return InkWell(
-                borderRadius: BorderRadius.circular(15),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ReportDetailsScreen(
-                        report: report,
-                      ),
-                    ),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(15),
-                  decoration: cardDecoration(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              report.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ),
-                          StatusChip(status: report.status),
-                        ],
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      Text(
-                        report.category,
-                        style: const TextStyle(
-                          color: kPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-
-                      const SizedBox(height: 7),
-
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_outlined,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(report.location),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 7),
-
-                      Text(
-                        report.createdAt == null
-                            ? 'Date: Processing'
-                            : DateFormat('d MMM yyyy')
-                            .format(report.createdAt!),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            'View Details',
-                            style: TextStyle(
-                              color: kPrimary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right,
-                            color: kPrimary,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+            ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _overviewCard(int total) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF087B55),
+            Color(0xFF16A575),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'REPORT OVERVIEW',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '$total',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const Text(
+            'Total complaints submitted',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryCard(
+      String label,
+      int count,
+      IconData icon,
+      Color color,
+      ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 14,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 21),
+          const SizedBox(height: 10),
+          Text(
+            '$count',
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+              color: citizenInk,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              color: citizenMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reportCard(BuildContext context, ReportModel report) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ReportDetailsScreen(report: report),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.035),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    report.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: citizenInk,
+                    ),
+                  ),
+                ),
+                StatusChip(status: report.status),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Text(
+              report.category,
+              style: const TextStyle(
+                color: citizenGreen,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(
+                  Icons.location_on_outlined,
+                  size: 17,
+                  color: citizenMuted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    report.location,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: citizenInk,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: citizenMuted,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  report.createdAt == null
+                      ? 'Date: Processing'
+                      : DateFormat('d MMM yyyy')
+                      .format(report.createdAt!),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: citizenMuted,
+                  ),
+                ),
+                const Spacer(),
+                const Text(
+                  'View Details',
+                  style: TextStyle(
+                    color: citizenGreen,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right,
+                  color: citizenGreen,
+                  size: 19,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState(String title, String subtitle) {
+    return Container(
+      padding: const EdgeInsets.all(25),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.assignment_outlined,
+            size: 55,
+            color: citizenMuted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: citizenInk,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: citizenMuted,
+            ),
+          ),
+        ],
       ),
     );
   }

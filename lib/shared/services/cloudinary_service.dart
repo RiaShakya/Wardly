@@ -8,8 +8,12 @@ import '../config.dart';
 
 class CloudinaryService {
   Future<String> uploadImage(File file) async {
-    if (CloudinaryConfig.cloudName == 'YOUR_CLOUD_NAME') {
+    if (CloudinaryConfig.cloudName.isEmpty) {
       throw Exception('Please configure your Cloudinary cloud name.');
+    }
+
+    if (CloudinaryConfig.uploadPreset.isEmpty) {
+      throw Exception('Please configure your Cloudinary upload preset.');
     }
 
     final uri = Uri.parse(
@@ -18,8 +22,7 @@ class CloudinaryService {
     );
 
     final request = http.MultipartRequest('POST', uri)
-      ..fields['upload_preset'] =
-          CloudinaryConfig.uploadPreset
+      ..fields['upload_preset'] = CloudinaryConfig.uploadPreset
       ..fields['folder'] = 'wardly/reports'
       ..files.add(
         await http.MultipartFile.fromPath('file', file.path),

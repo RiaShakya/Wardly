@@ -11,6 +11,8 @@ class ProjectModel {
   final DateTime? startDate;
   final DateTime? endDate;
   final String? imageUrl;
+  final String? municipality;
+  final String? wardNumber;
 
   ProjectModel({
     required this.id,
@@ -22,6 +24,8 @@ class ProjectModel {
     this.startDate,
     this.endDate,
     this.imageUrl,
+    this.municipality,
+    this.wardNumber,
   });
 
   Map<String, dynamic> toMap() {
@@ -38,6 +42,8 @@ class ProjectModel {
           ? null
           : Timestamp.fromDate(endDate!),
       'imageUrl': imageUrl,
+      'municipality': municipality,
+      'wardNumber': wardNumber,
     };
   }
 
@@ -46,18 +52,30 @@ class ProjectModel {
       ) {
     final data = doc.data() ?? {};
 
+    DateTime? readDate(dynamic value) {
+      if (value is Timestamp) {
+        return value.toDate();
+      }
+
+      if (value is DateTime) {
+        return value;
+      }
+
+      return null;
+    }
+
     return ProjectModel(
       id: doc.id,
-      title: data['title'] ?? '',
-      description: data['description'] ?? '',
-      location: data['location'] ?? '',
-      status: data['status'] ?? 'Planned',
+      title: (data['title'] ?? data['name'] ?? '').toString(),
+      description: (data['description'] ?? '').toString(),
+      location: (data['location'] ?? '').toString(),
+      status: (data['status'] ?? 'Planned').toString(),
       progress: (data['progress'] as num?)?.toDouble() ?? 0,
-      startDate:
-      (data['startDate'] as Timestamp?)?.toDate(),
-      endDate:
-      (data['endDate'] as Timestamp?)?.toDate(),
-      imageUrl: data['imageUrl'],
+      startDate: readDate(data['startDate']),
+      endDate: readDate(data['endDate']),
+      imageUrl: data['imageUrl']?.toString(),
+      municipality: data['municipality']?.toString(),
+      wardNumber: data['wardNumber']?.toString(),
     );
   }
 }
