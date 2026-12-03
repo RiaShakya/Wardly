@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:wardly_app/officer/screens/login_screen.dart';
-
+import 'package:wardly_app/screens/role_selection_screen.dart';
 import 'firebase_options.dart';
 import 'officer/services/app_settings.dart';
 import 'officer/services/notification_service.dart';
@@ -60,7 +60,7 @@ class WardlyApp extends StatelessWidget {
             );
           },
 
-          home: const LoginScreen(),
+          home: const RoleSelectionScreen(),
         );
       },
     );
