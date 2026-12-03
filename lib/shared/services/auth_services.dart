@@ -28,7 +28,6 @@ class AuthService {
 
     await user.updateDisplayName(name.trim());
 
-    // Create the user model using the actual registration details.
     final userModel = UserModel(
       uid: user.uid,
       name: name.trim(),
@@ -39,25 +38,36 @@ class AuthService {
       wardNumber: wardNumber.trim(),
     );
 
-    // Save the profile to Firestore.
     final userData = userModel.toMap();
 
-    // Keep address for compatibility with existing app data.
     userData['address'] =
     '${municipality.trim()}, Ward No. ${wardNumber.trim()}';
 
-    await db
-        .collection('users')
-        .doc(user.uid)
-        .set(userData);
+    await db.collection('users').doc(user.uid).set(userData);
   }
 
-  // LOGIN
+  // LOGIN CITIZEN
   Future<void> login(String email, String password) async {
-    await auth.signInWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
+    final cleanEmail = email.trim();
+
+    if (cleanEmail.isEmpty || password.isEmpty) {
+      throw Exception('Please enter your email and password.');
+    }
+
+    try {
+      final credential = await auth.signInWithEmailAndPassword(
+        email: cleanEmail,
+        password: password,
+      );
+
+      if (credential.user == null) {
+        throw Exception('Login failed. Please try again.');
+      }
+    } on FirebaseAuthException {
+      rethrow;
+    } catch (e) {
+      rethrow;
+    }
   }
 
   // RESET PASSWORD
@@ -102,16 +112,26 @@ class AuthService {
         case 'user-not-found':
         case 'wrong-password':
         case 'invalid-credential':
+        case 'invalid-login-credentials':
           return 'Incorrect email or password.';
 
+        case 'user-disabled':
+          return 'This account has been disabled.';
+
         case 'network-request-failed':
-          return 'No internet connection.';
+          return 'No internet connection. Please try again.';
+
+        case 'too-many-requests':
+          return 'Too many attempts. Please try again later.';
+
+        case 'operation-not-allowed':
+          return 'Email and password login is not enabled in Firebase.';
 
         default:
-          return error.message ?? 'Authentication failed.';
+          return 'Login failed (${error.code}): ${error.message ?? 'Please try again.'}';
       }
     }
 
-    return 'Something went wrong. Please try again.';
+    return error.toString().replaceFirst('Exception: ', '');
   }
 }
