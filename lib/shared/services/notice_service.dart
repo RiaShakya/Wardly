@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/notice_model.dart';
@@ -40,7 +39,7 @@ class NoticeService {
 
         notices.sort((a, b) =>
             (b.createdAt ?? DateTime(2000))
-                .compareTo(a.createdAt ?? DateTime(2000)));
+                .compareTo(a.                                                                                                           createdAt ?? DateTime(2000)));
 
         return notices;
       },
