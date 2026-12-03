@@ -1,8 +1,9 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:wardly_app/citizen/onboarding/onboarding_screen.dart';
+import 'package:wardly_app/officer/screens/login_screen.dart' as officer;
 import 'package:wardly_app/admin/screens/admin_login_screen.dart';
-import 'package:wardly_app/officer/screens/login_screen.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
@@ -22,7 +23,7 @@ class RoleSelectionScreen extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
                 children: [
-                  const SizedBox(height: 35),
+                  const SizedBox(height: 30),
 
                   Container(
                     height: 95,
@@ -62,8 +63,61 @@ class RoleSelectionScreen extends StatelessWidget {
                     ),
                   ),
 
-                  const SizedBox(height: 45),
+                  const SizedBox(height: 35),
 
+                  // Citizen
+                  _RoleCard(
+                    title: 'Citizen',
+                    subtitle: 'Report issues and track their progress',
+                    icon: Icons.people_alt_rounded,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const OnboardingScreen(),
+                        ),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  // Officer
+                  _RoleCard(
+                    title: 'Officer',
+                    subtitle: 'Access your ward management portal',
+                    icon: Icons.badge_rounded,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const officer.LoginScreen(),
+                        ),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  // Field Worker
+                  _RoleCard(
+                    title: 'Field Worker',
+                    subtitle: 'Coming soon',
+                    icon: Icons.engineering_rounded,
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Field Worker login is not available yet. Coming soon!',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  // Admin
                   _RoleCard(
                     title: 'Admin',
                     subtitle: 'Manage and monitor the system',
@@ -78,23 +132,7 @@ class RoleSelectionScreen extends StatelessWidget {
                     },
                   ),
 
-                  const SizedBox(height: 20),
-
-                  _RoleCard(
-                    title: 'Officer',
-                    subtitle: 'Access your ward management portal',
-                    icon: Icons.badge_rounded,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const LoginScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 45),
+                  const SizedBox(height: 35),
 
                   const Text(
                     'Wardly • Smart Ward Management',
@@ -138,7 +176,9 @@ class _RoleCard extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE1EBE4)),
+            border: Border.all(
+              color: const Color(0xFFE1EBE4),
+            ),
           ),
           child: Row(
             children: [
@@ -155,7 +195,9 @@ class _RoleCard extends StatelessWidget {
                   size: 32,
                 ),
               ),
+
               const SizedBox(width: 17),
+
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -178,6 +220,7 @@ class _RoleCard extends StatelessWidget {
                   ],
                 ),
               ),
+
               const Icon(
                 Icons.arrow_forward_ios_rounded,
                 size: 17,

@@ -1,6 +1,5 @@
 
 import 'package:flutter/material.dart';
-
 import '../../shared/services/auth_services.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -11,7 +10,7 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final formKey = GlobalKey<FormState>();
+  final _formKey = GlobalKey<FormState>();
 
   final nameController = TextEditingController();
   final emailController = TextEditingController();
@@ -26,7 +25,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool obscurePassword = true;
   bool obscureConfirmPassword = true;
 
-  final Color green = const Color(0xFF07834B);
+  static const Color primaryGreen = Color(0xFF07834B);
 
   @override
   void dispose() {
@@ -41,12 +40,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> register() async {
-    if (!formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) return;
 
     if (!agreeToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please accept the Terms and Conditions.'),
+          content: Text(
+            'Please agree to the Terms and Conditions.',
+          ),
         ),
       );
       return;
@@ -69,16 +70,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Account created successfully!'),
+          backgroundColor: primaryGreen,
         ),
       );
 
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AuthService.friendlyError(e)),
+          backgroundColor: Colors.red.shade700,
         ),
       );
     } finally {
@@ -96,93 +99,108 @@ class _RegisterScreenState extends State<RegisterScreen> {
     TextInputType keyboardType = TextInputType.text,
     bool isPassword = false,
     bool isConfirmPassword = false,
+    String? Function(String?)? validator,
   }) {
+    final isObscured = isPassword
+        ? obscurePassword
+        : isConfirmPassword
+        ? obscureConfirmPassword
+        : false;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
           style: const TextStyle(
-            fontSize: 13,
             fontWeight: FontWeight.w600,
+            fontSize: 14,
+            color: Color(0xFF26352D),
           ),
         ),
         const SizedBox(height: 8),
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
-          obscureText: isPassword
-              ? obscurePassword
-              : isConfirmPassword
-              ? obscureConfirmPassword
+          obscureText: isPassword || isConfirmPassword
+              ? isObscured
               : false,
+          validator: validator,
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(fontSize: 13),
             prefixIcon: Icon(
               icon,
-              color: Colors.grey,
+              color: primaryGreen,
+              size: 21,
             ),
-            suffixIcon: isPassword || isConfirmPassword
+            suffixIcon: isPassword
                 ? IconButton(
-              icon: Icon(
-                (isPassword
-                    ? obscurePassword
-                    : obscureConfirmPassword)
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-              ),
               onPressed: () {
                 setState(() {
-                  if (isPassword) {
-                    obscurePassword = !obscurePassword;
-                  } else {
-                    obscureConfirmPassword =
-                    !obscureConfirmPassword;
-                  }
+                  obscurePassword = !obscurePassword;
                 });
               },
+              icon: Icon(
+                obscurePassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: Colors.grey,
+              ),
+            )
+                : isConfirmPassword
+                ? IconButton(
+              onPressed: () {
+                setState(() {
+                  obscureConfirmPassword =
+                  !obscureConfirmPassword;
+                });
+              },
+              icon: Icon(
+                obscureConfirmPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: Colors.grey,
+              ),
             )
                 : null,
             filled: true,
-            fillColor: const Color(0xFFF7F9F7),
+            fillColor: const Color(0xFFF7FAF8),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 17,
+            ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: Color(0xFFE2EBE5),
+              ),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: Color(0xFFE2EBE5),
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: primaryGreen,
+                width: 1.5,
+              ),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: Colors.red,
+              ),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(
+                color: Colors.red,
+              ),
             ),
           ),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'This field is required';
-            }
-
-            if (controller == emailController &&
-                !RegExp(r'^[^@]+@[^@]+\.[^@]+$')
-                    .hasMatch(value.trim())) {
-              return 'Enter a valid email address';
-            }
-
-            if (controller == phoneController &&
-                value.trim().length < 7) {
-              return 'Enter a valid phone number';
-            }
-
-            if (controller == wardNumberController &&
-                !RegExp(r'^\d+$').hasMatch(value.trim())) {
-              return 'Enter a valid ward number';
-            }
-
-            if (isPassword && value.length < 8) {
-              return 'Password must be at least 8 characters';
-            }
-
-            if (isConfirmPassword &&
-                value != passwordController.text) {
-              return 'Passwords do not match';
-            }
-
-            return null;
-          },
         ),
       ],
     );
@@ -191,219 +209,383 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF4F8F5),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Form(
-            key: formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 18),
-
-                // Header
-                Row(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 22,
+              vertical: 18,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
+                    // Wardly branding
+                    Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 72,
+                            width: 72,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF159653),
+                                  Color(0xFF075B35),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(23),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: primaryGreen.withValues(
+                                    alpha: 0.22,
+                                  ),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.location_city_rounded,
+                              color: Colors.white,
+                              size: 36,
+                            ),
+                          ),
+                          const SizedBox(height: 13),
+                          const Text(
+                            'WARDLY',
+                            style: TextStyle(
+                              color: primaryGreen,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            'YOUR WARD, YOUR VOICE.',
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 10,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const Spacer(),
-                    Icon(
-                      Icons.location_on,
-                      color: green,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'WARDLY',
+
+                    const SizedBox(height: 32),
+
+                    const Text(
+                      'CREATE ACCOUNT',
                       style: TextStyle(
-                        color: green,
-                        fontWeight: FontWeight.w900,
+                        color: primaryGreen,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
                         letterSpacing: 1.5,
                       ),
                     ),
-                    const Spacer(),
-                    const SizedBox(width: 45),
+
+                    const SizedBox(height: 10),
+
+                    const Text(
+                      'Join your community',
+                      style: TextStyle(
+                        fontSize: 27,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF183B2A),
+                      ),
+                    ),
+
+                    const SizedBox(height: 9),
+
+                    Text(
+                      'Create your citizen account to access ward '
+                          'services and report local issues.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.6,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+
+                    const SizedBox(height: 25),
+
+                    // Registration card
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: const Color(0xFFE7EEE9),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: 0.04,
+                            ),
+                            blurRadius: 20,
+                            offset: const Offset(0, 7),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          buildField(
+                            label: 'Full Name',
+                            hint: 'Enter your full name',
+                            icon: Icons.person_outline,
+                            controller: nameController,
+                            validator: (value) {
+                              if (value == null ||
+                                  value.trim().isEmpty) {
+                                return 'Please enter your full name';
+                              }
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Email Address',
+                            hint: 'example@email.com',
+                            icon: Icons.email_outlined,
+                            controller: emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            validator: (value) {
+                              if (value == null ||
+                                  value.trim().isEmpty) {
+                                return 'Please enter your email';
+                              }
+
+                              if (!RegExp(
+                                r'^[^@]+@[^@]+\.[^@]+$',
+                              ).hasMatch(value.trim())) {
+                                return 'Enter a valid email address';
+                              }
+
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Phone Number',
+                            hint: 'Enter your phone number',
+                            icon: Icons.phone_outlined,
+                            controller: phoneController,
+                            keyboardType: TextInputType.phone,
+                            validator: (value) {
+                              if (value == null ||
+                                  value.trim().length < 7) {
+                                return 'Enter a valid phone number';
+                              }
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Municipality',
+                            hint: 'Enter your municipality',
+                            icon: Icons.location_city_outlined,
+                            controller: municipalityController,
+                            validator: (value) {
+                              if (value == null ||
+                                  value.trim().isEmpty) {
+                                return 'Please enter your municipality';
+                              }
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Ward Number',
+                            hint: 'Enter your ward number',
+                            icon: Icons.home_work_outlined,
+                            controller: wardNumberController,
+                            keyboardType: TextInputType.number,
+                            validator: (value) {
+                              if (value == null ||
+                                  value.trim().isEmpty) {
+                                return 'Please enter your ward number';
+                              }
+
+                              if (!RegExp(r'^\d+$')
+                                  .hasMatch(value.trim())) {
+                                return 'Ward number must contain digits only';
+                              }
+
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Password',
+                            hint: 'Create a password',
+                            icon: Icons.lock_outline,
+                            controller: passwordController,
+                            isPassword: true,
+                            validator: (value) {
+                              if (value == null || value.length < 8) {
+                                return 'Password must be at least 8 characters';
+                              }
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          buildField(
+                            label: 'Confirm Password',
+                            hint: 'Re-enter your password',
+                            icon: Icons.lock_reset_outlined,
+                            controller: confirmPasswordController,
+                            isConfirmPassword: true,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please confirm your password';
+                              }
+
+                              if (value != passwordController.text) {
+                                return 'Passwords do not match';
+                              }
+
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          // Terms and conditions
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Checkbox(
+                                value: agreeToTerms,
+                                activeColor: primaryGreen,
+                                onChanged: (value) {
+                                  setState(() {
+                                    agreeToTerms = value ?? false;
+                                  });
+                                },
+                              ),
+                              const Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.only(top: 12),
+                                  child: Text(
+                                    'I agree to the Terms and Conditions '
+                                        'and Privacy Policy.',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 15),
+
+                          // Create account button
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: ElevatedButton(
+                              onPressed: loading ? null : register,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: primaryGreen,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor:
+                                primaryGreen.withValues(alpha: 0.6),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: loading
+                                  ? const SizedBox(
+                                height: 23,
+                                width: 23,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2.5,
+                                ),
+                              )
+                                  : const Text(
+                                'Create Account',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // Sign in navigation
+                    Center(
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          const Text(
+                            'Already have an account? ',
+                            style: TextStyle(
+                              color: Colors.black54,
+                              fontSize: 13,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: const Text(
+                              'Sign In',
+                              style: TextStyle(
+                                color: primaryGreen,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    Center(
+                      child: Text(
+                        'Your information is kept secure',
+                        style: TextStyle(
+                          color: Colors.grey.shade600,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 15),
                   ],
                 ),
-
-                const SizedBox(height: 22),
-
-                Text(
-                  'CITIZEN REGISTRATION',
-                  style: TextStyle(
-                    color: green,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-
-                const SizedBox(height: 10),
-
-                const Text(
-                  'Create your citizen account',
-                  style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF202B25),
-                  ),
-                ),
-
-                const SizedBox(height: 9),
-
-                const Text(
-                  'Register to access ward services, report local issues and stay connected with your community.',
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-
-                const SizedBox(height: 25),
-
-                buildField(
-                  label: 'Full name',
-                  hint: 'Enter your full name',
-                  icon: Icons.person_outline,
-                  controller: nameController,
-                ),
-
-                const SizedBox(height: 18),
-
-                buildField(
-                  label: 'Email address',
-                  hint: 'Enter your email address',
-                  icon: Icons.email_outlined,
-                  controller: emailController,
-                  keyboardType: TextInputType.emailAddress,
-                ),
-
-                const SizedBox(height: 18),
-
-                buildField(
-                  label: 'Phone number',
-                  hint: 'Enter your phone number',
-                  icon: Icons.phone_outlined,
-                  controller: phoneController,
-                  keyboardType: TextInputType.phone,
-                ),
-
-                const SizedBox(height: 18),
-
-                // Municipality
-                buildField(
-                  label: 'Municipality',
-                  hint: 'Enter your municipality',
-                  icon: Icons.location_city_outlined,
-                  controller: municipalityController,
-                ),
-
-                const SizedBox(height: 18),
-
-                // Ward Number
-                buildField(
-                  label: 'Ward number',
-                  hint: 'Enter your ward number',
-                  icon: Icons.home_work_outlined,
-                  controller: wardNumberController,
-                  keyboardType: TextInputType.number,
-                ),
-
-                const SizedBox(height: 18),
-
-                buildField(
-                  label: 'Password',
-                  hint: 'Minimum 8 characters',
-                  icon: Icons.lock_outline,
-                  controller: passwordController,
-                  isPassword: true,
-                ),
-
-                const SizedBox(height: 18),
-
-                buildField(
-                  label: 'Confirm password',
-                  hint: 'Re-enter your password',
-                  icon: Icons.lock_outline,
-                  controller: confirmPasswordController,
-                  isConfirmPassword: true,
-                ),
-
-                const SizedBox(height: 15),
-
-                CheckboxListTile(
-                  value: agreeToTerms,
-                  onChanged: (value) {
-                    setState(() {
-                      agreeToTerms = value ?? false;
-                    });
-                  },
-                  activeColor: green,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'I agree to the Terms and Conditions and Privacy Policy.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-
-                const SizedBox(height: 15),
-
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton(
-                    onPressed: loading ? null : register,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: green,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: green.withValues(
-                        alpha: 0.5,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: loading
-                        ? const SizedBox(
-                      height: 22,
-                      width: 22,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                        : const Text(
-                      'Create Account',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                Center(
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(
-                      'Already registered? Sign in',
-                      style: TextStyle(
-                        color: green,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 25),
-              ],
+              ),
             ),
           ),
         ),

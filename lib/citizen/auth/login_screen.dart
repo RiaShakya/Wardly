@@ -1,9 +1,9 @@
 
 import 'package:flutter/material.dart';
 
+import '../../app_gate.dart';
 import '../../shared/services/auth_services.dart';
 import '../../shared/theme.dart';
-import '../onboarding/demo_account_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -22,7 +22,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final passwordController = TextEditingController();
 
   bool hidePassword = true;
-  bool rememberMe = true;
   bool loading = false;
 
   @override
@@ -45,19 +44,26 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await AuthService().login(
-        emailController.text,
+        emailController.text.trim(),
         passwordController.text,
       );
 
       if (!mounted) return;
 
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AppGate(),
+        ),
+            (route) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AuthService.friendlyError(e)),
+          backgroundColor: Colors.red.shade700,
         ),
       );
     } finally {
@@ -100,238 +106,397 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  InputDecoration inputDecoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      prefixIcon: Icon(icon, color: kPrimary),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: const Color(0xFFF5F8F6),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 17,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(
+          color: Color(0xFFE5EDE7),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(
+          color: kPrimary,
+          width: 1.5,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(color: Colors.red),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(color: Colors.red),
+      ),
+    );
+  }
+
+  Widget fieldLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF26382D),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F8F5),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(22),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 430),
               child: Form(
                 key: formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Center(
-                      child: Icon(
-                        Icons.location_city,
-                        color: kPrimary,
-                        size: 42,
+                    const SizedBox(height: 15),
+
+                    // Wardly branding
+                    Center(
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 82,
+                            width: 82,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF159653),
+                                  Color(0xFF075B35),
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(25),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: kPrimary.withValues(alpha: 0.20),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.location_city_rounded,
+                              size: 43,
+                              color: Colors.white,
+                            ),
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          const Text(
+                            'WARDLY',
+                            style: TextStyle(
+                              color: kPrimary,
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                            ),
+                          ),
+
+                          const SizedBox(height: 4),
+
+                          Text(
+                            'YOUR WARD, YOUR VOICE.',
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 10,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
 
-                    const Center(
-                      child: Text(
-                        'WARDLY',
-                        style: TextStyle(
-                          color: kPrimary,
-                          fontSize: 23,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.4,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(height: 38),
 
-                    const Center(
-                      child: Text(
-                        'Your Ward, Your Voice.',
-                        style: TextStyle(
-                          color: Colors.grey,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 45),
-
+                    // Welcome section
                     const Text(
                       'WELCOME BACK',
                       style: TextStyle(
                         color: kPrimary,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
+                        letterSpacing: 1.5,
                       ),
                     ),
 
                     const SizedBox(height: 10),
 
                     const Text(
-                      'Sign in to Wardly',
+                      'Sign in to your account',
                       style: TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF183B2A),
                       ),
                     ),
 
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
 
                     Text(
-                      'Access services and stay connected to your ward.',
+                      'Stay connected with your community. '
+                          'Access ward services and track local issues.',
                       style: TextStyle(
+                        fontSize: 13,
+                        height: 1.6,
                         color: Colors.grey.shade600,
                       ),
                     ),
 
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 30),
 
-                    const Text(
-                      'Phone number or email',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    TextFormField(
-                      controller: emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'Enter your email or phone',
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Enter your email';
-                        }
-
-                        if (!value.contains('@')) {
-                          return 'Please enter a valid email';
-                        }
-
-                        return null;
-                      },
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    const Text(
-                      'Password',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    TextFormField(
-                      controller: passwordController,
-                      obscureText: hidePassword,
-                      decoration: InputDecoration(
-                        hintText: 'Enter your password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              hidePassword = !hidePassword;
-                            });
-                          },
-                          icon: Icon(
-                            hidePassword
-                                ? Icons.visibility_off
-                                : Icons.visibility,
+                    // Login card
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(23),
+                        border: Border.all(
+                          color: const Color(0xFFE7EEE9),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.035),
+                            blurRadius: 22,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
+                        ],
                       ),
-                      validator: (value) {
-                        if (value == null || value.length < 6) {
-                          return 'Minimum 6 characters';
-                        }
-                        return null;
-                      },
-                    ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          fieldLabel('Email address'),
 
-                    const SizedBox(height: 10),
+                          TextFormField(
+                            controller: emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: inputDecoration(
+                              hint: 'Enter your email address',
+                              icon: Icons.email_outlined,
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter your email';
+                              }
 
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: rememberMe,
-                          activeColor: kPrimary,
-                          onChanged: (value) {
-                            setState(() {
-                              rememberMe = value ?? false;
-                            });
-                          },
-                        ),
-                        const Text(
-                          'Remember me',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        const Spacer(),
-                        TextButton(
-                          onPressed: forgotPassword,
-                          child: const Text(
-                            'Forgot password?',
-                            style: TextStyle(fontSize: 12),
+                              if (!RegExp(
+                                r'^[^@]+@[^@]+\.[^@]+$',
+                              ).hasMatch(value.trim())) {
+                                return 'Enter a valid email address';
+                              }
+
+                              return null;
+                            },
                           ),
-                        ),
-                      ],
+
+                          const SizedBox(height: 22),
+
+                          fieldLabel('Password'),
+
+                          TextFormField(
+                            controller: passwordController,
+                            obscureText: hidePassword,
+                            decoration: inputDecoration(
+                              hint: 'Enter your password',
+                              icon: Icons.lock_outline_rounded,
+                              suffix: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    hidePassword = !hidePassword;
+                                  });
+                                },
+                                icon: Icon(
+                                  hidePassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please enter your password';
+                              }
+
+                              if (value.length < 6) {
+                                return 'Minimum 6 characters';
+                              }
+
+                              return null;
+                            },
+                          ),
+
+                          const SizedBox(height: 8),
+
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: forgotPassword,
+                              child: const Text(
+                                'Forgot password?',
+                                style: TextStyle(
+                                  color: kPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 13),
+
+                          // Sign in button
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: ElevatedButton(
+                              onPressed: loading ? null : login,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: kPrimary,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor:
+                                kPrimary.withValues(alpha: 0.6),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              child: loading
+                                  ? const SizedBox(
+                                height: 23,
+                                width: 23,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2.5,
+                                ),
+                              )
+                                  : const Row(
+                                mainAxisAlignment:
+                                MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Sign In',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  SizedBox(width: 9),
+                                  Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 19,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 22),
+
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'New to Wardly? ',
+                                style: TextStyle(
+                                  color: Colors.grey.shade600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                      const RegisterScreen(),
+                                    ),
+                                  );
+                                },
+                                child: const Text(
+                                  'Create account',
+                                  style: TextStyle(
+                                    color: kPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 25),
 
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: loading ? null : login,
-                        child: loading
-                            ? const CircularProgressIndicator(
-                          color: Colors.white,
-                        )
-                            : const Text('Sign in securely'),
+                    // Security information
+                    Center(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.verified_user_outlined,
+                            size: 15,
+                            color: Colors.grey.shade600,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            'Your information is kept secure',
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
 
                     const SizedBox(height: 15),
 
-                    const Center(child: Text('OR')),
-
-                    const SizedBox(height: 12),
-
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                              const DemoAccountScreen(),
-                            ),
-                          );
-                        },
-                        child: const Text('Explore demo accounts'),
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
                     Center(
-                      child: TextButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                              const RegisterScreen(),
-                            ),
-                          );
-                        },
-                        child: const Text(
-                          'New to Wardly? Create account',
-                        ),
-                      ),
-                    ),
-
-                    const Center(
                       child: Text(
                         'English  •  नेपाली',
                         style: TextStyle(
+                          color: Colors.grey.shade500,
                           fontSize: 11,
-                          color: Colors.grey,
                         ),
                       ),
                     ),
+
+                    const SizedBox(height: 15),
                   ],
                 ),
               ),

@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../app_gate.dart';
+import '../auth/login_screen.dart';
 import '../../shared/theme.dart';
 
 class LanguageScreen extends StatefulWidget {
@@ -26,7 +26,7 @@ class _LanguageScreenState extends State<LanguageScreen> {
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(
-        builder: (_) => const AppGate(),
+        builder: (_) => const LoginScreen(),
       ),
           (route) => false,
     );
