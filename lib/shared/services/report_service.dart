@@ -13,6 +13,12 @@ class ReportService {
     required String category,
     required String description,
     required String location,
+
+    // Incident location
+    required String municipalityId,
+    required String municipality,
+    required String wardNumber,
+
     String? imageUrl,
   }) async {
     final ref = db.collection('reports').doc();
@@ -24,6 +30,9 @@ class ReportService {
       category: category,
       description: description,
       location: location,
+      municipalityId: municipalityId,
+      municipality: municipality,
+      wardNumber: wardNumber,
       status: 'Pending',
       imageUrl: imageUrl,
     );
@@ -43,28 +52,54 @@ class ReportService {
           .map((doc) => ReportModel.fromDoc(doc))
           .toList();
 
-      reports.sort((a, b) =>
-          (b.createdAt ?? DateTime(2000))
-              .compareTo(a.createdAt ?? DateTime(2000)));
+      reports.sort(
+            (a, b) => (b.createdAt ?? DateTime(2000))
+            .compareTo(a.createdAt ?? DateTime(2000)),
+      );
 
       return reports;
     });
   }
 
+  // Existing general stream retained for compatibility.
+  // Officer access must be restricted by Firestore security rules.
   Stream<List<ReportModel>> allReports() {
-    return db.collection('reports').snapshots().map(
-          (snapshot) {
-        final reports = snapshot.docs
-            .map((doc) => ReportModel.fromDoc(doc))
-            .toList();
+    return db.collection('reports').snapshots().map((snapshot) {
+      final reports = snapshot.docs
+          .map((doc) => ReportModel.fromDoc(doc))
+          .toList();
 
-        reports.sort((a, b) =>
-            (b.createdAt ?? DateTime(2000))
-                .compareTo(a.createdAt ?? DateTime(2000)));
+      reports.sort(
+            (a, b) => (b.createdAt ?? DateTime(2000))
+            .compareTo(a.createdAt ?? DateTime(2000)),
+      );
 
-        return reports;
-      },
-    );
+      return reports;
+    });
+  }
+
+  // Retrieve complaints assigned to a specific municipality and ward.
+  Stream<List<ReportModel>> reportsForWard({
+    required String municipalityId,
+    required String wardNumber,
+  }) {
+    return db
+        .collection('reports')
+        .where('municipalityId', isEqualTo: municipalityId)
+        .where('wardNumber', isEqualTo: wardNumber)
+        .snapshots()
+        .map((snapshot) {
+      final reports = snapshot.docs
+          .map((doc) => ReportModel.fromDoc(doc))
+          .toList();
+
+      reports.sort(
+            (a, b) => (b.createdAt ?? DateTime(2000))
+            .compareTo(a.createdAt ?? DateTime(2000)),
+      );
+
+      return reports;
+    });
   }
 
   Future<void> updateReportStatus(

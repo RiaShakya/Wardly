@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -31,8 +32,15 @@ class _ReportScreenState extends State<ReportScreen> {
   final ImagePicker picker = ImagePicker();
 
   String? selectedCategory;
+
+  String? selectedMunicipalityId;
+  String? selectedMunicipality;
+  String? selectedWard;
+
   File? selectedImage;
   bool submitting = false;
+
+  final FirebaseFirestore db = FirebaseFirestore.instance;
 
   @override
   void dispose() {
@@ -123,6 +131,12 @@ class _ReportScreenState extends State<ReportScreen> {
   Future<void> submitReport() async {
     if (!formKey.currentState!.validate()) return;
 
+    if (selectedMunicipalityId == null ||
+        selectedMunicipality == null ||
+        selectedWard == null) {
+      return;
+    }
+
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
@@ -150,6 +164,9 @@ class _ReportScreenState extends State<ReportScreen> {
         category: selectedCategory!,
         description: descriptionController.text.trim(),
         location: locationController.text.trim(),
+        municipalityId: selectedMunicipalityId!,
+        municipality: selectedMunicipality!,
+        wardNumber: selectedWard!,
         imageUrl: imageUrl,
       );
 
@@ -218,7 +235,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   _fieldLabel('Problem Category'),
 
                   DropdownButtonFormField<String>(
-                    value: selectedCategory,
+                    initialValue: selectedCategory,
                     isExpanded: true,
                     decoration: _inputDecoration(
                       'Select a category',
@@ -226,13 +243,15 @@ class _ReportScreenState extends State<ReportScreen> {
                     ),
                     items: WardlyConstants.reportCategories.map(
                           (category) {
-                        return DropdownMenuItem(
+                        return DropdownMenuItem<String>(
                           value: category,
                           child: Text(category),
                         );
                       },
                     ).toList(),
-                    onChanged: (value) {
+                    onChanged: submitting
+                        ? null
+                        : (value) {
                       setState(() {
                         selectedCategory = value;
                       });
@@ -288,6 +307,95 @@ class _ReportScreenState extends State<ReportScreen> {
                     },
                   ),
 
+                  const SizedBox(height: 25),
+
+                  _sectionHeading(
+                    Icons.location_on_outlined,
+                    'Incident Location',
+                    'Select the municipality and ward where the problem actually happened.',
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  _fieldLabel('Municipality'),
+
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: db
+                        .collection('municipalities')
+                        .orderBy('name')
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Text(
+                          'Unable to load municipalities.',
+                          style: TextStyle(color: Colors.red),
+                        );
+                      }
+
+                      if (!snapshot.hasData) {
+                        return const LinearProgressIndicator(
+                          color: reportFormGreen,
+                        );
+                      }
+
+                      final municipalities = snapshot.data!.docs;
+
+                      final validSelectedId =
+                      municipalities.any(
+                            (doc) => doc.id == selectedMunicipalityId,
+                      )
+                          ? selectedMunicipalityId
+                          : null;
+
+                      return DropdownButtonFormField<String>(
+                        initialValue: validSelectedId,
+                        isExpanded: true,
+                        decoration: _inputDecoration(
+                          'Select municipality',
+                          Icons.location_city_outlined,
+                        ),
+                        items: municipalities.map((doc) {
+                          final data = doc.data();
+
+                          return DropdownMenuItem<String>(
+                            value: doc.id,
+                            child: Text(
+                              data['name']?.toString() ?? 'Unnamed',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: submitting
+                            ? null
+                            : (value) {
+                          final selectedDoc =
+                          municipalities.firstWhere(
+                                (doc) => doc.id == value,
+                          );
+
+                          setState(() {
+                            selectedMunicipalityId = value;
+                            selectedMunicipality =
+                                selectedDoc.data()['name']
+                                    ?.toString();
+                            selectedWard = null;
+                          });
+                        },
+                        validator: (value) {
+                          return value == null
+                              ? 'Please select a municipality'
+                              : null;
+                        },
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 17),
+
+                  _fieldLabel('Ward Number'),
+
+                  _buildWardDropdown(),
+
                   const SizedBox(height: 17),
 
                   _fieldLabel('Location / Landmark'),
@@ -297,7 +405,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     textCapitalization: TextCapitalization.sentences,
                     decoration: _inputDecoration(
                       'Enter the issue location',
-                      Icons.location_on_outlined,
+                      Icons.pin_drop_outlined,
                     ),
                     validator: (value) {
                       return value == null || value.trim().isEmpty
@@ -326,7 +434,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
                   const Center(
                     child: Text(
-                      'Your report will be shared with your ward office.',
+                      'Your report will be shared with the selected ward office.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: reportFormMuted,
@@ -340,6 +448,85 @@ class _ReportScreenState extends State<ReportScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildWardDropdown() {
+    if (selectedMunicipalityId == null) {
+      return DropdownButtonFormField<String>(
+        initialValue: null,
+        isExpanded: true,
+        decoration: _inputDecoration(
+          'Select municipality first',
+          Icons.numbers,
+        ),
+        items: const [],
+        onChanged: null,
+        validator: (value) {
+          return selectedWard == null
+              ? 'Please select a ward'
+              : null;
+        },
+      );
+    }
+
+    return FutureBuilder<
+        DocumentSnapshot<Map<String, dynamic>>>(
+      future: db
+          .collection('municipalities')
+          .doc(selectedMunicipalityId)
+          .get(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text(
+            'Unable to load wards.',
+            style: TextStyle(color: Colors.red),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const LinearProgressIndicator(
+            color: reportFormGreen,
+          );
+        }
+
+        final data = snapshot.data!.data();
+
+        final List<String> wards =
+        (data?['wards'] as List<dynamic>? ?? [])
+            .map((ward) => ward.toString())
+            .toList();
+
+        final validSelectedWard =
+        wards.contains(selectedWard) ? selectedWard : null;
+
+        return DropdownButtonFormField<String>(
+          initialValue: validSelectedWard,
+          isExpanded: true,
+          decoration: _inputDecoration(
+            'Select ward number',
+            Icons.numbers,
+          ),
+          items: wards.map((ward) {
+            return DropdownMenuItem<String>(
+              value: ward,
+              child: Text('Ward $ward'),
+            );
+          }).toList(),
+          onChanged: submitting
+              ? null
+              : (value) {
+            setState(() {
+              selectedWard = value;
+            });
+          },
+          validator: (value) {
+            return value == null
+                ? 'Please select a ward'
+                : null;
+          },
+        );
+      },
     );
   }
 
@@ -554,9 +741,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: submitting
-                      ? null
-                      : showImageOptions,
+                  onPressed: submitting ? null : showImageOptions,
                   child: const Text(
                     'Change',
                     style: TextStyle(color: reportFormGreen),
@@ -589,7 +774,6 @@ class _ReportScreenState extends State<ReportScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: reportFormGreen.withValues(alpha: 0.25),
-                    style: BorderStyle.solid,
                   ),
                 ),
                 child: const Column(
@@ -633,9 +817,8 @@ class _ReportScreenState extends State<ReportScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: reportFormGreen,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: reportFormGreen.withValues(
-            alpha: 0.6,
-          ),
+          disabledBackgroundColor:
+          reportFormGreen.withValues(alpha: 0.6),
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),

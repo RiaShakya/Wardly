@@ -8,6 +8,12 @@ class ReportModel {
   final String category;
   final String description;
   final String location;
+
+  // Incident location
+  final String municipalityId;
+  final String municipality;
+  final String wardNumber;
+
   final String status;
   final String? imageUrl;
   final DateTime? createdAt;
@@ -19,6 +25,9 @@ class ReportModel {
     required this.category,
     required this.description,
     required this.location,
+    this.municipalityId = '',
+    this.municipality = '',
+    this.wardNumber = '',
     required this.status,
     this.imageUrl,
     this.createdAt,
@@ -31,6 +40,12 @@ class ReportModel {
       'category': category,
       'description': description,
       'location': location,
+
+      // Save the incident's actual municipality and ward.
+      'municipalityId': municipalityId,
+      'municipality': municipality,
+      'wardNumber': wardNumber,
+
       'status': status,
       'imageUrl': imageUrl,
       'createdAt': FieldValue.serverTimestamp(),
@@ -49,10 +64,14 @@ class ReportModel {
       category: data['category'] ?? '',
       description: data['description'] ?? '',
       location: data['location'] ?? '',
+
+      municipalityId: data['municipalityId'] ?? '',
+      municipality: data['municipality'] ?? '',
+      wardNumber: data['wardNumber'] ?? '',
+
       status: data['status'] ?? 'Pending',
       imageUrl: data['imageUrl'],
-      createdAt:
-      (data['createdAt'] as Timestamp?)?.toDate(),
+      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
 }

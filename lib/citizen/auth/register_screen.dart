@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
+
 import '../../shared/services/auth_services.dart';
+import '../../shared/services/location_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -20,12 +22,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
 
+  final LocationService locationService = LocationService();
+
+  late final Stream<List<MunicipalityOption>> municipalitiesStream;
+
+  String? selectedMunicipality;
+  String? selectedWard;
+
   bool loading = false;
   bool agreeToTerms = false;
   bool obscurePassword = true;
   bool obscureConfirmPassword = true;
 
   static const Color primaryGreen = Color(0xFF07834B);
+
+  @override
+  void initState() {
+    super.initState();
+    municipalitiesStream = locationService.getMunicipalities();
+  }
 
   @override
   void dispose() {
@@ -122,9 +137,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
-          obscureText: isPassword || isConfirmPassword
-              ? isObscured
-              : false,
+          obscureText:
+          (isPassword || isConfirmPassword) ? isObscured : false,
           validator: validator,
           decoration: InputDecoration(
             hintText: hint,
@@ -203,6 +217,204 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  // Municipality and Ward dropdowns
+  Widget buildLocationFields() {
+    return StreamBuilder<List<MunicipalityOption>>(
+      stream: municipalitiesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            'Error loading locations: ${snapshot.error}',
+            style: const TextStyle(color: Colors.red),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(
+                color: primaryGreen,
+              ),
+            ),
+          );
+        }
+
+        final municipalities = snapshot.data ?? [];
+
+        MunicipalityOption? selectedOption;
+
+        for (final item in municipalities) {
+          if (item.name == selectedMunicipality) {
+            selectedOption = item;
+            break;
+          }
+        }
+
+        final availableWards = selectedOption?.wards ?? [];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Municipality',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+                color: Color(0xFF26352D),
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            DropdownButtonFormField<String>(
+              value: selectedMunicipality,
+              isExpanded: true,
+              decoration: InputDecoration(
+                hintText: 'Select your municipality',
+                prefixIcon: const Icon(
+                  Icons.location_city_outlined,
+                  color: primaryGreen,
+                  size: 21,
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF7FAF8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 17,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFE2EBE5),
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFE2EBE5),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: primaryGreen,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+              items: municipalities.map((item) {
+                return DropdownMenuItem<String>(
+                  value: item.name,
+                  child: Text(item.name),
+                );
+              }).toList(),
+              onChanged: (value) {
+                setState(() {
+                  selectedMunicipality = value;
+                  selectedWard = null;
+
+                  municipalityController.text = value ?? '';
+                  wardNumberController.clear();
+                });
+              },
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return 'Please select your municipality';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 18),
+
+            const Text(
+              'Ward Number',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+                color: Color(0xFF26352D),
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            DropdownButtonFormField<String>(
+              key: ValueKey(selectedMunicipality),
+              value: selectedWard,
+              isExpanded: true,
+              decoration: InputDecoration(
+                hintText: selectedOption == null
+                    ? 'Select municipality first'
+                    : 'Select your ward',
+                prefixIcon: const Icon(
+                  Icons.home_work_outlined,
+                  color: primaryGreen,
+                  size: 21,
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF7FAF8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 17,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFE2EBE5),
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFE2EBE5),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: primaryGreen,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+              items: availableWards.map((ward) {
+                return DropdownMenuItem<String>(
+                  value: ward,
+                  child: Text('Ward No. $ward'),
+                );
+              }).toList(),
+              onChanged: selectedOption == null ||
+                  availableWards.isEmpty
+                  ? null
+                  : (value) {
+                setState(() {
+                  selectedWard = value;
+                  wardNumberController.text = value ?? '';
+                });
+              },
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return 'Please select your ward';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 8),
+
+            if (selectedOption != null)
+              Text(
+                '${availableWards.length} wards available',
+                style: const TextStyle(
+                  color: primaryGreen,
+                  fontSize: 12,
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -396,42 +608,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                           const SizedBox(height: 18),
 
-                          buildField(
-                            label: 'Municipality',
-                            hint: 'Enter your municipality',
-                            icon: Icons.location_city_outlined,
-                            controller: municipalityController,
-                            validator: (value) {
-                              if (value == null ||
-                                  value.trim().isEmpty) {
-                                return 'Please enter your municipality';
-                              }
-                              return null;
-                            },
-                          ),
-
-                          const SizedBox(height: 18),
-
-                          buildField(
-                            label: 'Ward Number',
-                            hint: 'Enter your ward number',
-                            icon: Icons.home_work_outlined,
-                            controller: wardNumberController,
-                            keyboardType: TextInputType.number,
-                            validator: (value) {
-                              if (value == null ||
-                                  value.trim().isEmpty) {
-                                return 'Please enter your ward number';
-                              }
-
-                              if (!RegExp(r'^\d+$')
-                                  .hasMatch(value.trim())) {
-                                return 'Ward number must contain digits only';
-                              }
-
-                              return null;
-                            },
-                          ),
+                          // Firestore location dropdowns
+                          buildLocationFields(),
 
                           const SizedBox(height: 18),
 
@@ -474,7 +652,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                           // Terms and conditions
                           Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment:
+                            CrossAxisAlignment.start,
                             children: [
                               Checkbox(
                                 value: agreeToTerms,
@@ -516,7 +695,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 primaryGreen.withValues(alpha: 0.6),
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius:
+                                  BorderRadius.circular(14),
                                 ),
                               ),
                               child: loading

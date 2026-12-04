@@ -25,61 +25,60 @@ class AppGate extends StatelessWidget {
           return const LoginScreen();
         }
 
-        // First check whether the account is an approved officer.
+        // First check the user's own profile.
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
-              .collection('officers')
+              .collection('users')
               .doc(user.uid)
               .snapshots(),
-          builder: (context, officerSnapshot) {
-            if (officerSnapshot.connectionState ==
+          builder: (context, profileSnapshot) {
+            if (profileSnapshot.connectionState ==
                 ConnectionState.waiting) {
               return const LoadingScreen();
             }
 
-            if (officerSnapshot.hasError) {
+            if (profileSnapshot.hasError) {
               return const Scaffold(
                 body: Center(
-                  child: Text('Unable to load officer profile.'),
+                  child: Text('Unable to load user profile.'),
                 ),
               );
             }
 
-            final officerData = officerSnapshot.data?.data();
+            final profile = profileSnapshot.data?.data();
+            final role = profile?['role']?.toString().toLowerCase();
 
-            if (officerData != null &&
-                officerData['approved'] == true) {
-              return const DashboardScreen();
+            // Citizens go directly to their dashboard.
+            if (profile != null && role == 'citizen') {
+              return const CitizenHomeScreen();
             }
 
-            // If not an approved officer, check the citizen profile.
+            // If not a citizen, check the officer profile.
             return StreamBuilder<
                 DocumentSnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
-                  .collection('users')
+                  .collection('officers')
                   .doc(user.uid)
                   .snapshots(),
-              builder: (context, profileSnapshot) {
-                if (profileSnapshot.connectionState ==
+              builder: (context, officerSnapshot) {
+                if (officerSnapshot.connectionState ==
                     ConnectionState.waiting) {
                   return const LoadingScreen();
                 }
 
-                if (profileSnapshot.hasError) {
+                if (officerSnapshot.hasError) {
                   return const Scaffold(
                     body: Center(
-                      child: Text('Unable to load user profile.'),
+                      child: Text('Unable to load officer profile.'),
                     ),
                   );
                 }
 
-                final profile = profileSnapshot.data?.data();
-                final role = profile?['role']
-                    ?.toString()
-                    .toLowerCase();
+                final officerData = officerSnapshot.data?.data();
 
-                if (profile != null && role == 'citizen') {
-                  return const CitizenHomeScreen();
+                if (officerData != null &&
+                    officerData['approved'] == true) {
+                  return const DashboardScreen();
                 }
 
                 return const Scaffold(

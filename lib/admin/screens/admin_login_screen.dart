@@ -1,6 +1,6 @@
 
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
 import 'admin_dashboard_screen.dart';
 
@@ -12,56 +12,43 @@ class AdminLoginScreen extends StatefulWidget {
 }
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
-  Future<void> _loginAdmin() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  static const Color emerald = Color(0xFF087F68);
+  static const Color deepGreen = Color(0xFF073D35);
+  static const Color mint = Color(0xFFE5F5EF);
 
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter your email and password.'),
-        ),
-      );
-      return;
-    }
+  Future<void> _login() async {
+    if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
 
     try {
       final credential = await FirebaseAuth.instance
           .signInWithEmailAndPassword(
-        email: email,
-        password: password,
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
       );
 
       final user = credential.user;
 
       if (user == null) {
-        throw Exception('Login failed. Please try again.');
+        throw Exception('Unable to sign in.');
       }
 
-      // Refresh the token to load the latest Admin permission.
-      final tokenResult = await user.getIdTokenResult(true);
-      final isAdmin = tokenResult.claims?['admin'] == true;
+      final token = await user.getIdTokenResult(true);
+      final isAdmin = token.claims?['admin'] == true;
 
       if (!isAdmin) {
         await FirebaseAuth.instance.signOut();
-
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This account does not have Admin access.'),
-            backgroundColor: Colors.red,
-          ),
+        throw Exception(
+          'Access denied. This account is not an Admin.',
         );
-        return;
       }
 
       if (!mounted) return;
@@ -69,44 +56,35 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => const AdminDashboardScreen(),
+          builder: (_) => const AdminDashboardScreen(),
         ),
       );
     } on FirebaseAuthException catch (e) {
-      String message = 'Unable to login. Please try again.';
-
-      if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
-        message = 'Invalid email or password.';
-      } else if (e.code == 'wrong-password') {
-        message = 'Incorrect password.';
-      } else if (e.code == 'invalid-email') {
-        message = 'Please enter a valid email address.';
-      } else if (e.code == 'too-many-requests') {
-        message = 'Too many attempts. Please try again later.';
-      }
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _showMessage(e.message ?? 'Login failed.');
     } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: $e'),
-          backgroundColor: Colors.red,
-        ),
+      _showMessage(
+        e.toString().replaceFirst('Exception: ', ''),
       );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFFB83D49),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
   }
 
   @override
@@ -118,168 +96,521 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xFF16834A);
-    const darkGreen = Color(0xFF075B35);
-
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F8F5),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 850;
+
+          return Stack(
+            children: [
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF052F2A),
+                      Color(0xFF087F68),
+                      Color(0xFF0B6A59),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+              ),
+
+              Positioned(
+                top: -120,
+                right: -80,
+                child: _circle(330, Colors.white.withValues(alpha: 0.045)),
+              ),
+              Positioned(
+                bottom: -160,
+                left: -100,
+                child: _circle(390, Colors.white.withValues(alpha: 0.045)),
+              ),
+              Positioned(
+                top: 170,
+                left: isWide ? 80 : -90,
+                child: _circle(150, Colors.white.withValues(alpha: 0.035)),
+              ),
+
+              SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 1100,
+                      ),
+                      child: isWide
+                          ? _desktopLayout()
+                          : _mobileLayout(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _circle(double size, Color color) {
+    return Container(
+      height: size,
+      width: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color,
+      ),
+    );
+  }
+
+  Widget _desktopLayout() {
+    return Row(
+      children: [
+        Expanded(
+          flex: 11,
+          child: _brandingPanel(),
+        ),
+        const SizedBox(width: 55),
+        Expanded(
+          flex: 9,
+          child: _loginCard(),
+        ),
+      ],
+    );
+  }
+
+  Widget _mobileLayout() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _mobileBranding(),
+        const SizedBox(height: 35),
+        _loginCard(),
+        const SizedBox(height: 25),
+        _footer(),
+      ],
+    );
+  }
+
+  Widget _brandingPanel() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _logo(),
+        const SizedBox(height: 75),
+
+        const Text(
+          'A smarter way to\nmanage your city.',
+          style: TextStyle(
+            fontSize: 48,
+            height: 1.17,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+            letterSpacing: -1.5,
+          ),
+        ),
+
+        const SizedBox(height: 22),
+
+        const Text(
+          'One platform to oversee municipal activities, '
+              'manage services and build a better connected community.',
+          style: TextStyle(
+            color: Color(0xFFC5DED7),
+            fontSize: 16,
+            height: 1.7,
+          ),
+        ),
+
+        const SizedBox(height: 45),
+
+        _feature(Icons.analytics_rounded, 'Real-time municipal insights'),
+        const SizedBox(height: 19),
+        _feature(Icons.people_alt_rounded, 'Centralized user management'),
+        const SizedBox(height: 19),
+        _feature(Icons.verified_user_rounded, 'Secure administrator access'),
+
+        const SizedBox(height: 65),
+
+        const Text(
+          'WARDLY  •  MUNICIPAL MANAGEMENT SYSTEM',
+          style: TextStyle(
+            color: Color(0xFFB0CEC5),
+            fontSize: 10,
+            letterSpacing: 1.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mobileBranding() {
+    return Column(
+      children: [
+        _logo(),
+        const SizedBox(height: 16),
+        const Text(
+          'Your city. Your community. Better connected.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Color(0xFFD0E6DE),
+            fontSize: 12,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _logo() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          height: 54,
+          width: 54,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(17),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 20,
+                offset: const Offset(0, 7),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.location_city_rounded,
+            color: emerald,
+            size: 30,
+          ),
+        ),
+        const SizedBox(width: 13),
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'WARDLY',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: 25,
+                letterSpacing: 3,
+              ),
+            ),
+            Text(
+              'ADMINISTRATION PORTAL',
+              style: TextStyle(
+                color: Color(0xFFB8D7CD),
+                fontSize: 9,
+                letterSpacing: 1.8,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _feature(IconData icon, String text) {
+    return Row(
+      children: [
+        Container(
+          height: 38,
+          width: 38,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: const Color(0xFFB7E8D5), size: 20),
+        ),
+        const SizedBox(width: 14),
+        Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _loginCard() {
+    return Container(
+      padding: const EdgeInsets.all(30),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.20),
+            blurRadius: 45,
+            offset: const Offset(0, 20),
+          ),
+        ],
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 7,
+              ),
+              decoration: BoxDecoration(
+                color: mint,
+                borderRadius: BorderRadius.circular(30),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(height: 30),
-
-                  Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [green, darkGreen],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    child: const Column(
-                      children: [
-                        Icon(
-                          Icons.admin_panel_settings_rounded,
-                          color: Colors.white,
-                          size: 58,
-                        ),
-                        SizedBox(height: 14),
-                        Text(
-                          'Wardly Admin',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 27,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 6),
-                        Text(
-                          'Administrator Sign In',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 32),
-
-                  const Text(
-                    'Welcome Back!',
+                  Icon(Icons.shield_rounded, color: emerald, size: 15),
+                  SizedBox(width: 7),
+                  Text(
+                    'ADMINISTRATOR ACCESS',
                     style: TextStyle(
-                      fontSize: 25,
+                      color: emerald,
+                      fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF183B2A),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Sign in with your administrator account.',
-                    style: TextStyle(color: Colors.black54),
-                  ),
-
-                  const SizedBox(height: 26),
-
-                  TextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: 'Admin Email',
-                      prefixIcon: const Icon(Icons.email_outlined),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  TextField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _obscurePassword = !_obscurePassword;
-                          });
-                        },
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 26),
-
-                  SizedBox(
-                    height: 54,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : _loginAdmin,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                        height: 24,
-                        width: 24,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                          : const Text(
-                        'Login as Admin',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  const Center(
-                    child: Text(
-                      'Authorized administrators only',
-                      style: TextStyle(
-                        color: Colors.black45,
-                        fontSize: 12,
-                      ),
+                      letterSpacing: 0.7,
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+
+            const SizedBox(height: 26),
+
+            const Text(
+              'Welcome back!',
+              style: TextStyle(
+                color: Color(0xFF123B35),
+                fontSize: 30,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.8,
+              ),
+            ),
+
+            const SizedBox(height: 9),
+
+            const Text(
+              'Sign in to continue to your administration dashboard.',
+              style: TextStyle(
+                color: Color(0xFF7C8985),
+                fontSize: 13,
+                height: 1.5,
+              ),
+            ),
+
+            const SizedBox(height: 32),
+
+            _fieldLabel('Email address'),
+
+            const SizedBox(height: 10),
+
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: _inputDecoration(
+                'admin@example.com',
+                Icons.mail_outline_rounded,
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Please enter your email address';
+                }
+                if (!value.contains('@')) {
+                  return 'Please enter a valid email';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 23),
+
+            _fieldLabel('Password'),
+
+            const SizedBox(height: 10),
+
+            TextFormField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: _inputDecoration(
+                'Enter your password',
+                Icons.lock_outline_rounded,
+              ).copyWith(
+                suffixIcon: IconButton(
+                  onPressed: () {
+                    setState(() {
+                      _obscurePassword = !_obscurePassword;
+                    });
+                  },
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: const Color(0xFF899791),
+                    size: 20,
+                  ),
+                ),
+              ),
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return 'Please enter your password';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 30),
+
+            SizedBox(
+              width: double.infinity,
+              height: 57,
+              child: ElevatedButton(
+                onPressed: _isLoading ? null : _login,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: emerald,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: emerald.withValues(alpha: 0.6),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: _isLoading
+                    ? const SizedBox(
+                  height: 23,
+                  width: 23,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Colors.white,
+                  ),
+                )
+                    : const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'Sign In to Dashboard',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    Icon(Icons.arrow_forward_rounded, size: 19),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 25),
+
+            const Divider(color: Color(0xFFEDF1EF)),
+
+            const SizedBox(height: 17),
+
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.verified_user_rounded,
+                  color: emerald,
+                  size: 17,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Your administrator account is protected.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _fieldLabel(String label) {
+    return Text(
+      label,
+      style: const TextStyle(
+        color: Color(0xFF29443D),
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(
+      String hint,
+      IconData icon,
+      ) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(
+        color: Color(0xFFABB5B0),
+        fontSize: 13,
+      ),
+      prefixIcon: Icon(
+        icon,
+        color: emerald,
+        size: 20,
+      ),
+      filled: true,
+      fillColor: const Color(0xFFF5F8F6),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 15,
+        vertical: 18,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Color(0xFFE7EEEA)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Color(0xFFE7EEEA),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(
+          color: emerald,
+          width: 1.5,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+    );
+  }
+
+  Widget _footer() {
+    return const Text(
+      'WARDLY • MUNICIPAL MANAGEMENT SYSTEM',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        color: Color(0xFFB8D7CD),
+        fontSize: 9,
+        letterSpacing: 1.2,
+        fontWeight: FontWeight.w600,
       ),
     );
   }
