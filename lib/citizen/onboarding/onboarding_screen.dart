@@ -1,16 +1,14 @@
 
 import 'package:flutter/material.dart';
 
-
 import '../../shared/theme.dart';
-import 'language_screen.dart';
+import '../auth/login_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
   @override
-  State<OnboardingScreen> createState() =>
-      _OnboardingScreenState();
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
@@ -43,21 +41,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ];
 
   void nextPage() {
-    if (currentPage < 2) {
+    if (currentPage < pages.length - 1) {
       controller.nextPage(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
       );
     } else {
-      goToLanguage();
+      goToLogin();
     }
   }
 
-  void goToLanguage() {
+  void goToLogin() {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => const LanguageScreen(),
+        builder: (_) => const LoginScreen(),
       ),
     );
   }
@@ -96,7 +94,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                   const Spacer(),
                   TextButton(
-                    onPressed: goToLanguage,
+                    onPressed: goToLogin,
                     child: const Text('Skip'),
                   ),
                 ],
@@ -199,7 +197,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
-                3,
+                pages.length,
                     (index) => AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -222,7 +220,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 child: ElevatedButton(
                   onPressed: nextPage,
                   child: Text(
-                    currentPage == 2
+                    currentPage == pages.length - 1
                         ? 'Get Started  ›'
                         : 'Continue  ›',
                   ),

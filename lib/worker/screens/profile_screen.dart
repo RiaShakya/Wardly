@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../../shared/models/user_model.dart';
 import '../../shared/services/auth_services.dart';
 
 class WorkerProfileScreen extends StatelessWidget {
@@ -74,11 +73,13 @@ class WorkerProfileScreen extends StatelessWidget {
           ),
         ),
       ),
+
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
-            .collection('users')
+            .collection('workers')
             .doc(user.uid)
             .snapshots(),
+
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -93,7 +94,8 @@ class WorkerProfileScreen extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.all(20),
                 child: Text(
-                  'Unable to load profile information.',
+                  'Unable to load profile information. '
+                      'Please check your internet connection or permissions.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -102,12 +104,19 @@ class WorkerProfileScreen extends StatelessWidget {
 
           if (!snapshot.hasData || !snapshot.data!.exists) {
             return const Center(
-              child: Text('Profile information not found.'),
+              child: Text('Worker profile information not found.'),
             );
           }
 
           final data = snapshot.data!.data()!;
-          final profile = UserModel.fromMap(user.uid, data);
+
+          final String name = data['name']?.toString() ?? '';
+          final String email = data['email']?.toString() ?? '';
+          final String phone = data['phone']?.toString() ?? '';
+          final String municipality =
+              data['municipality']?.toString() ?? '';
+          final String wardNumber =
+              data['wardNumber']?.toString() ?? '';
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -115,7 +124,7 @@ class WorkerProfileScreen extends StatelessWidget {
               children: [
                 const SizedBox(height: 10),
 
-                // Profile header
+                // Profile Header
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
@@ -143,9 +152,7 @@ class WorkerProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 13),
                       Text(
-                        profile.name.isEmpty
-                            ? 'Field Worker'
-                            : profile.name,
+                        name.isEmpty ? 'Field Worker' : name,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 19,
@@ -168,29 +175,31 @@ class WorkerProfileScreen extends StatelessWidget {
 
                 const SizedBox(height: 24),
 
+                // Personal Information
                 _buildProfileCard(
                   title: 'Personal Information',
                   children: [
                     _profileTile(
                       Icons.person_outline,
                       'Full Name',
-                      profile.name,
+                      name,
                     ),
                     _profileTile(
                       Icons.email_outlined,
                       'Email Address',
-                      profile.email,
+                      email,
                     ),
                     _profileTile(
                       Icons.phone_outlined,
                       'Phone Number',
-                      profile.phone,
+                      phone,
                     ),
                   ],
                 ),
 
                 const SizedBox(height: 16),
 
+                // Work Information
                 _buildProfileCard(
                   title: 'Work Information',
                   children: [
@@ -202,20 +211,21 @@ class WorkerProfileScreen extends StatelessWidget {
                     _profileTile(
                       Icons.location_city_outlined,
                       'Municipality',
-                      profile.municipality.isEmpty
-                          ? 'Not provided'
-                          : profile.municipality,
+                      municipality,
                     ),
                     _profileTile(
                       Icons.location_on_outlined,
                       'Ward',
-                      profile.ward,
+                      wardNumber.isEmpty
+                          ? ''
+                          : 'Ward $wardNumber',
                     ),
                   ],
                 ),
 
                 const SizedBox(height: 25),
 
+                // Logout Button
                 SizedBox(
                   width: double.infinity,
                   height: 50,

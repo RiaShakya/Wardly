@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../shared/services/auth_services.dart';
 import '../../shared/theme.dart';
+import '../screens/citizen_home_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -37,6 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  // CITIZEN LOGIN
   Future<void> login() async {
     if (!formKey.currentState!.validate()) return;
 
@@ -50,13 +52,20 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (context) => const CitizenHomeScreen(),
+        ),
+            (route) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AuthService.friendlyError(e)),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
         ),
       );
     } finally {
@@ -66,6 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // FORGOT PASSWORD
   Future<void> forgotPassword() async {
     final email = emailController.text.trim();
 
@@ -86,6 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Password reset email sent.'),
+          backgroundColor: Colors.green,
         ),
       );
     } catch (e) {
@@ -94,6 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AuthService.friendlyError(e)),
+          backgroundColor: Colors.red,
         ),
       );
     }
@@ -177,8 +189,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 28),
 
                     const Text(
-                      'Phone number or email',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      'Email address',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
 
                     const SizedBox(height: 8),
@@ -187,7 +201,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       controller: emailController,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        hintText: 'Enter your email or phone',
+                        hintText: 'Enter your email',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                       validator: (value) {
@@ -195,7 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           return 'Enter your email';
                         }
 
-                        if (!value.contains('@')) {
+                        if (!value.trim().contains('@')) {
                           return 'Please enter a valid email';
                         }
 
@@ -207,7 +221,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const Text(
                       'Password',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
 
                     const SizedBox(height: 8),
@@ -232,9 +248,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       validator: (value) {
-                        if (value == null || value.length < 6) {
+                        if (value == null || value.isEmpty) {
+                          return 'Enter your password';
+                        }
+
+                        if (value.length < 6) {
                           return 'Minimum 6 characters';
                         }
+
                         return null;
                       },
                     ),
@@ -252,13 +273,16 @@ class _LoginScreenState extends State<LoginScreen> {
                             });
                           },
                         ),
+
                         const Text(
                           'Remember me',
                           style: TextStyle(fontSize: 12),
                         ),
+
                         const Spacer(),
+
                         TextButton(
-                          onPressed: forgotPassword,
+                          onPressed: loading ? null : forgotPassword,
                           child: const Text(
                             'Forgot password?',
                             style: TextStyle(fontSize: 12),
@@ -274,8 +298,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: ElevatedButton(
                         onPressed: loading ? null : login,
                         child: loading
-                            ? const CircularProgressIndicator(
-                          color: Colors.white,
+                            ? const SizedBox(
+                          height: 22,
+                          width: 22,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
                         )
                             : const Text('Sign in securely'),
                       ),
@@ -285,7 +314,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     Center(
                       child: TextButton(
-                        onPressed: () {
+                        onPressed: loading
+                            ? null
+                            : () {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
