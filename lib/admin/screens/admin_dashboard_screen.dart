@@ -10,6 +10,8 @@ import 'admin_reports_screen.dart';
 import 'admin_settings_screen.dart';
 import 'admin_help_support_screen.dart';
 import '../../shared/services/auth_services.dart';
+import 'admin_workers_screen.dart';
+import 'admin_notices_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -1401,6 +1403,23 @@ class _MorePage extends StatelessWidget {
 
                   const SizedBox(height: 18),
 
+                  // WORKER MANAGEMENT
+
+                  _MoreTile(
+                    icon: Icons.engineering_rounded,
+                    title: 'Worker Management',
+                    subtitle: 'Register, approve and manage field workers',
+                    color: green,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const AdminWorkersScreen(),
+                        ),
+                      );
+                    },
+                  ),
+
                   // CATEGORIES
 
                   _MoreTile(
@@ -1451,6 +1470,23 @@ class _MorePage extends StatelessWidget {
                         MaterialPageRoute(
                           builder: (context) =>
                           const AdminProjectsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+
+                  // NOTICE MANAGEMENT
+
+                  _MoreTile(
+                    icon: Icons.campaign_rounded,
+                    title: 'Notice Management',
+                    subtitle: 'Create, edit and publish municipal notices',
+                    color: green,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const AdminNoticesScreen(),
                         ),
                       );
                     },

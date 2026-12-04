@@ -63,7 +63,19 @@ class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
       // Verify account role
       if (data['role']?.toString().toLowerCase() != 'worker') {
         await FirebaseAuth.instance.signOut();
-        throw Exception('This account is not registered as a worker.');
+        throw Exception(
+          'This account is not registered as a worker.',
+        );
+      }
+
+      // Check whether the worker is active.
+      // Existing records without isActive are treated as active.
+      if (data['isActive'] == false) {
+        await FirebaseAuth.instance.signOut();
+        throw Exception(
+          'Your worker account has been deactivated. '
+              'Please contact the administrator.',
+        );
       }
 
       if (!mounted) return;
@@ -93,7 +105,8 @@ class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
           message = 'This account has been disabled.';
           break;
         default:
-          message = e.message ?? 'Unable to sign in. Please try again.';
+          message = e.message ??
+              'Unable to sign in. Please try again.';
       }
 
       _showMessage(message);
