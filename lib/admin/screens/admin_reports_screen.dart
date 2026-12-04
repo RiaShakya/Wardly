@@ -769,6 +769,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     return Scaffold(
       backgroundColor: pageBackground,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         backgroundColor: darkGreen,
         foregroundColor: Colors.white,
         elevation: 0,
