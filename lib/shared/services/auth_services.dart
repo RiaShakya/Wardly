@@ -3,6 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/user_model.dart';
+import 'package:flutter/foundation.dart';
+import 'api_service.dart';
+import 'package:flutter/foundation.dart';
 
 class AuthService {
   final FirebaseAuth auth = FirebaseAuth.instance;
@@ -46,6 +49,7 @@ class AuthService {
     await db.collection('users').doc(user.uid).set(userData);
   }
 
+
   // LOGIN CITIZEN
   Future<void> login(String email, String password) async {
     final cleanEmail = email.trim();
@@ -63,12 +67,20 @@ class AuthService {
       if (credential.user == null) {
         throw Exception('Login failed. Please try again.');
       }
+
+      // Test connection with the Node.js backend.
+      final result = await ApiService.checkAuthentication();
+
+      debugPrint('BACKEND RESPONSE: $result');
+
+
     } on FirebaseAuthException {
       rethrow;
     } catch (e) {
       rethrow;
     }
   }
+
 
   // RESET PASSWORD
   Future<void> resetPassword(String email) async {

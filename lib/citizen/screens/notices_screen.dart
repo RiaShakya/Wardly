@@ -40,6 +40,10 @@ class _NoticesScreenState extends State<NoticesScreen> {
 
     final citizen = snapshot.data();
 
+    debugPrint('PROFILE DOCUMENT EXISTS: ${snapshot.exists}');
+    debugPrint('PROFILE DOCUMENT ID: ${snapshot.id}');
+    debugPrint('PROFILE FIELD NAMES: ${citizen?.keys.toList()}');
+
     if (citizen == null) {
       throw Exception('Citizen profile was not found.');
     }
