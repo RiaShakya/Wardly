@@ -48,7 +48,7 @@ class ReportModel {
 
       'status': status,
       'imageUrl': imageUrl,
-      'createdAt': FieldValue.serverTimestamp(),
+      'createdAt': Timestamp.now(),
     };
   }
 
