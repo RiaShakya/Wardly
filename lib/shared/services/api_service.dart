@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
-
+import '../models/notification_model.dart';
 class ApiService {
   // Android emulator accesses your computer through 10.0.2.2.
   static const String baseUrl = 'http://10.0.2.2:5000';
@@ -312,4 +312,94 @@ class ApiService {
       data['message'] ?? 'Unable to update the report.',
     );
   }
+
+
+  // ----------------------------------------------------
+  // NOTIFICATIONS
+  // ----------------------------------------------------
+
+  // Retrieve notifications for the logged-in user.
+  static Future<List<NotificationModel>> getNotifications() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notifications'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      final List<dynamic> notifications = data['notifications'];
+
+      return notifications
+          .map((item) => NotificationModel.fromJson(item))
+          .toList();
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve notifications.',
+    );
+  }
+
+  // Retrieve the unread notification count.
+  static Future<int> getUnreadNotificationCount() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notifications/unread-count'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return int.tryParse(data['unreadCount'].toString()) ?? 0;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve unread notification count.',
+    );
+  }
+
+  // Mark one notification as read.
+  static Future<void> markNotificationAsRead(int notificationId) async {
+    final headers = await _headers();
+
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/notifications/$notificationId/read'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to mark notification as read.',
+    );
+  }
+
+  // Mark all notifications as read.
+  static Future<void> markAllNotificationsAsRead() async {
+    final headers = await _headers();
+
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/notifications/read-all'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to mark all notifications as read.',
+    );
+  }
+
 }

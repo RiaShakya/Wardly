@@ -2,6 +2,7 @@
 const express = require('express');
 const { connectDB, sql } = require('../config/db');
 const verifyToken = require('../middleware/authMiddleware');
+const { createNotification } = require('../services/notificationService');
 
 const router = express.Router();
 
@@ -130,11 +131,20 @@ router.post('/', verifyToken, async (req, res) => {
         )
       `);
 
-    return res.status(201).json({
-      success: true,
-      message: 'Report submitted successfully.',
-      report: result.recordset[0],
-    });
+   // Send confirmation notification to the citizen.
+await createNotification({
+  recipientId: req.user.uid,
+  title: 'Report Submitted Successfully',
+  message: `Your report "${title.trim()}" has been submitted and is awaiting review.`,
+  type: 'REPORT_SUBMITTED',
+  relatedId: result.recordset[0].ReportID,
+});
+
+return res.status(201).json({
+  success: true,
+  message: 'Report submitted successfully.',
+  report: result.recordset[0],
+});
   } catch (error) {
     console.error('Create report error:', error.message);
 
@@ -388,11 +398,37 @@ router.put('/:id/status', verifyToken, async (req, res) => {
         WHERE ReportID = @reportId
       `);
 
-    return res.json({
-      success: true,
-      message: 'Report updated successfully.',
-      report: updateResult.recordset[0],
-    });
+// Notify the citizen only when the report status actually changes.
+if (String(report.Status) !== String(status)) {
+  let notificationTitle = 'Report Status Updated';
+  let notificationMessage = `Your report "${report.Title}" is now ${status}.`;
+
+  if (status === 'In Progress') {
+    notificationTitle = 'Work Has Started';
+    notificationMessage =
+      `Work on your report "${report.Title}" is now in progress.`;
+  }
+
+  if (status === 'Resolved') {
+    notificationTitle = 'Report Resolved';
+    notificationMessage =
+      `Your report "${report.Title}" has been resolved.`;
+  }
+
+  await createNotification({
+    recipientId: report.CitizenID,
+    title: notificationTitle,
+    message: notificationMessage,
+    type: 'REPORT_STATUS_UPDATED',
+    relatedId: reportId,
+  });
+}
+
+return res.json({
+  success: true,
+  message: 'Report updated successfully.',
+  report: updateResult.recordset[0],
+});
   } catch (error) {
     console.error('Update report error:', error.message);
 

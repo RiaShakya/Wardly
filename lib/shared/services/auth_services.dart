@@ -20,9 +20,7 @@ class AuthService {
   }) async {
     User? user = auth.currentUser;
 
-    // If a previous registration created the Firebase account
-    // but the API request failed, allow the same signed-in user
-    // to retry saving their SQL profile.
+    // Allow retry if Firebase account exists but SQL profile saving failed.
     if (user == null ||
         user.email?.toLowerCase() != email.trim().toLowerCase()) {
       final credential = await auth.createUserWithEmailAndPassword(
@@ -42,14 +40,13 @@ class AuthService {
     // Get a fresh Firebase ID token.
     await user.getIdToken(true);
 
-    // Save the Citizen profile through Node.js into SQL Server.
+    // Save Citizen profile through Node.js into SQL Server.
     await ApiService.registerProfile(
       fullName: name.trim(),
       phone: phone.trim(),
       municipality: municipality.trim(),
       wardNumber: wardNumber.trim(),
-      address:
-      '${municipality.trim()}, Ward No. ${wardNumber.trim()}',
+      address: '${municipality.trim()}, Ward No. ${wardNumber.trim()}',
     );
   }
 
