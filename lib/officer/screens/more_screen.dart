@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../services/app_settings.dart';
 import 'profile_screen.dart';
@@ -30,6 +31,11 @@ String moreText(String english) {
     'Learn more about Wardly': 'वार्डलीबारे थप जानकारी लिनुहोस्',
     'WARDLY • OFFICER APPLICATION': 'वार्डली • वडा अधिकारी एप',
     'Version 1.0.0': 'संस्करण १.०.०',
+    'Sign Out': 'साइन आउट',
+    'Sign Out?': 'साइन आउट गर्ने?',
+    'Are you sure you want to sign out of your Wardly account?':
+    'के तपाईं आफ्नो Wardly खाताबाट साइन आउट गर्न निश्चित हुनुहुन्छ?',
+    'Cancel': 'रद्द गर्नुहोस्',
   };
 
   return translations[english] ?? english;
@@ -40,6 +46,45 @@ class MoreScreen extends StatelessWidget {
 
   static const Color green = Color(0xFF07834B);
   static const Color darkGreen = Color(0xFF075B38);
+
+  Future<void> _confirmSignOut(BuildContext context) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(moreText('Sign Out?')),
+        content: Text(
+          moreText(
+            'Are you sure you want to sign out of your Wardly account?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(moreText('Cancel')),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(moreText('Sign Out')),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    await FirebaseAuth.instance.signOut();
+
+    if (!context.mounted) return;
+
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      '/',
+          (route) => false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +208,57 @@ class MoreScreen extends StatelessWidget {
                 'Learn more about Wardly',
               ),
 
+              // SIGN OUT BUTTON
+              Container(
+                margin: const EdgeInsets.only(top: 13),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Colors.red.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 7,
+                  ),
+                  leading: Container(
+                    height: 43,
+                    width: 43,
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.logout_rounded,
+                      color: Colors.red,
+                    ),
+                  ),
+                  title: Text(
+                    moreText('Sign Out'),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.red,
+                    ),
+                  ),
+                  subtitle: Text(
+                    moreText('Sign Out'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 15,
+                    color: Colors.red,
+                  ),
+                  onTap: () => _confirmSignOut(context),
+                ),
+              ),
+
               const SizedBox(height: 25),
 
               Center(
@@ -188,6 +284,8 @@ class MoreScreen extends StatelessWidget {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 15),
             ],
           ),
         );
@@ -202,8 +300,7 @@ class MoreScreen extends StatelessWidget {
       String subtitle,
       ) {
     final colors = Theme.of(context).colorScheme;
-    final isDark =
-        Theme.of(context).brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
