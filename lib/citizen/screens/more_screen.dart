@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../officer/screens/profile_screen.dart';
 import '../../shared/services/auth_services.dart';
 import '../../shared/theme.dart';
 import 'package:wardly_app/shared/screens/role_selection_screen.dart';
@@ -101,7 +100,7 @@ class MoreScreen extends StatelessWidget {
             title: 'My Profile',
             subtitle: 'View and update your information',
             onTap: () {
-              _open(context, const ProfileScreen());
+              _open(context, const CitizenProfileScreen());
             },
           ),
 

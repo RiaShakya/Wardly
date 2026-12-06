@@ -22,7 +22,7 @@ class AppGate extends StatelessWidget {
         final user = authSnapshot.data;
 
         if (user == null) {
-          return const LoginScreen();
+          return const CitizenLoginScreen();
         }
 
         // First check the user's own profile.

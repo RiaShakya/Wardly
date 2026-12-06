@@ -2,7 +2,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../../officer/screens/profile_screen.dart';
 import '../../shared/services/auth_services.dart';
 
 import '../widgets/custom_bottom_nav.dart';
@@ -43,7 +42,13 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
     final pages = [
       buildHome(),
       const MyReportsScreen(),
-      const NoticesScreen(),
+      NoticesScreen(
+        onBackPressed: () {
+          setState(() {
+            selectedIndex = 0;
+          });
+        },
+      ),
       const MoreScreen(),
     ];
 
@@ -131,7 +136,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
               InkWell(
                 onTap: () {
-                  openScreen(const ProfileScreen());
+                  openScreen(const CitizenProfileScreen());
                 },
                 borderRadius: BorderRadius.circular(30),
                 child: const CircleAvatar(
