@@ -268,19 +268,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 25),
 
-          _sectionTitle('ACCOUNT'),
-          const SizedBox(height: 12),
-
-          _actionTile(
-            icon: Icons.logout_rounded,
-            title: 'Sign Out',
-            subtitle: 'Sign out of your officer account',
-            iconColor: Colors.red,
-            onTap: _confirmSignOut,
-          ),
-
-          const SizedBox(height: 25),
-
           Center(
             child: Text(
               _t('WARDLY • OFFICER APPLICATION'),

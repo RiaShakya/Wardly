@@ -1,7 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../shared/services/api_service.dart';
 
 import '../services/app_settings.dart';
 
@@ -61,19 +61,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
         throw Exception('Please log in again.');
       }
 
-      final document = await FirebaseFirestore.instance
-          .collection('officers')
-          .doc(user.uid)
-          .get();
+      final response = await ApiService.getMyProfile();
 
-      if (!document.exists) {
+      if (response['success'] != true || response['user'] == null) {
+        throw Exception('Officer profile not found.');
+      }
+
+      final userData = Map<String, dynamic>.from(response['user']);
+
+      if (userData['Role']?.toString().toLowerCase() != 'officer') {
         throw Exception('Officer profile not found.');
       }
 
       if (mounted) {
         setState(() {
-          officerData = document.data();
+          officerData = userData;
           loading = false;
+          errorMessage = null;
         });
       }
     } catch (e) {
