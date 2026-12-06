@@ -402,4 +402,130 @@ class ApiService {
     );
   }
 
+
+  // ----------------------------------------------------
+  // WORKER MANAGEMENT
+  // ----------------------------------------------------
+
+  // Retrieve Workers belonging to the logged-in Officer's ward.
+  static Future<List<dynamic>> getAvailableWorkers() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/workers/available'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['workers'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve available Workers.',
+    );
+  }
+
+  // Assign a report to a Worker.
+  static Future<Map<String, dynamic>> assignReportToWorker({
+    required int reportId,
+    required String workerId,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/workers/assign'),
+      headers: headers,
+      body: jsonEncode({
+        'reportId': reportId,
+        'workerId': workerId,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if ((response.statusCode == 200 ||
+        response.statusCode == 201) &&
+        data['success'] == true) {
+      return Map<String, dynamic>.from(data['task']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to assign the report to the Worker.',
+    );
+  }
+
+  // Retrieve tasks assigned to the currently logged-in Worker.
+  static Future<List<dynamic>> getMyWorkerTasks() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/workers/my-tasks'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['tasks'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve your assigned tasks.',
+    );
+  }
+
+  // Retrieve details of one task assigned to the Worker.
+  static Future<Map<String, dynamic>> getWorkerTaskDetails(
+      int taskId,
+      ) async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/workers/task/$taskId'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['task']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve task details.',
+    );
+  }
+
+  // Update Worker task status and completion information.
+  static Future<Map<String, dynamic>> updateWorkerTaskStatus({
+    required int taskId,
+    required String status,
+    String? completionNotes,
+    String? completionImageUrl,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/workers/task/$taskId/status'),
+      headers: headers,
+      body: jsonEncode({
+        'status': status,
+        'completionNotes': completionNotes,
+        'completionImageURL': completionImageUrl,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['task']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update the Worker task.',
+    );
+  }
+
 }

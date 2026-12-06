@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class CustomBottomNav extends StatelessWidget {
@@ -27,11 +28,6 @@ class CustomBottomNav extends StatelessWidget {
       icon: Icon(Icons.campaign_outlined),
       activeIcon: Icon(Icons.campaign_rounded),
       label: 'Notices',
-    ),
-    BottomNavigationBarItem(
-      icon: Icon(Icons.track_changes_outlined),
-      activeIcon: Icon(Icons.track_changes_rounded),
-      label: 'Projects',
     ),
     BottomNavigationBarItem(
       icon: Icon(Icons.menu_rounded),

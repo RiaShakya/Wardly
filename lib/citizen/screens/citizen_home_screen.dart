@@ -1,3 +1,4 @@
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -7,7 +8,6 @@ import '../widgets/custom_bottom_nav.dart';
 
 import 'my_reports_screen.dart';
 import 'notices_screen.dart';
-import 'project_tracker_screen.dart';
 import 'report_screen.dart';
 import 'ward_services_screen.dart';
 import 'community_screen.dart';
@@ -19,8 +19,7 @@ class CitizenHomeScreen extends StatefulWidget {
   const CitizenHomeScreen({super.key});
 
   @override
-  State<CitizenHomeScreen> createState() =>
-      _CitizenHomeScreenState();
+  State<CitizenHomeScreen> createState() => _CitizenHomeScreenState();
 }
 
 class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
@@ -44,7 +43,6 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
       buildHome(),
       const MyReportsScreen(),
       const NoticesScreen(),
-      const ProjectTrackerScreen(),
       const MoreScreen(),
     ];
 
@@ -75,7 +73,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
+          // HEADER
           Row(
             children: [
               Container(
@@ -148,7 +146,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
           const SizedBox(height: 28),
 
-          // Greeting
+          // GREETING
           StreamBuilder(
             stream: user == null
                 ? null
@@ -183,7 +181,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
           const SizedBox(height: 23),
 
-          // Welcome card
+          // WELCOME CARD
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(22),
@@ -218,8 +216,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                       ),
                       SizedBox(height: 9),
                       Text(
-                        'Report local problems, follow development '
-                            'projects and stay updated with your ward.',
+                        'Report local problems and stay updated with your ward and community.',
                         style: TextStyle(
                           color: Colors.white70,
                           fontSize: 12,
@@ -243,7 +240,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
           const SizedBox(height: 25),
 
-          // Quick actions heading
+          // QUICK ACTIONS
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -257,7 +254,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
               TextButton(
                 onPressed: () {
                   setState(() {
-                    selectedIndex = 4;
+                    selectedIndex = 3;
                   });
                 },
                 child: const Text(
@@ -293,7 +290,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
               _buildFeatureCard(
                 title: 'My Reports',
-                subtitle: 'Track your complaints',
+                subtitle: 'Track your reports',
                 icon: Icons.assignment_outlined,
                 color: Colors.blue,
                 onTap: () {
@@ -311,18 +308,6 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                 onTap: () {
                   setState(() {
                     selectedIndex = 2;
-                  });
-                },
-              ),
-
-              _buildFeatureCard(
-                title: 'Projects',
-                subtitle: 'Ward development updates',
-                icon: Icons.track_changes_rounded,
-                color: Colors.teal,
-                onTap: () {
-                  setState(() {
-                    selectedIndex = 3;
                   });
                 },
               ),
@@ -351,7 +336,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
           const SizedBox(height: 25),
 
-          // Footer
+          // FOOTER
           Center(
             child: Text(
               'WARDLY • SMART WARD MANAGEMENT',
