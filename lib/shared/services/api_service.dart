@@ -528,4 +528,114 @@ class ApiService {
     );
   }
 
+
+// GET PUBLISHED NOTICES FOR THE LOGGED-IN CITIZEN
+  static Future<List<dynamic>> getCitizenNotices() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notices'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['notices'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve notices.',
+    );
+  }
+
+// GET OFFICER NOTICES
+  static Future<List<dynamic>> getOfficerNotices() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notices/officer'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['notices'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve notices.',
+    );
+  }
+
+// CREATE NOTICE
+  static Future<void> createNotice({
+    required String title,
+    required String message,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/notices'),
+      headers: headers,
+      body: jsonEncode({
+        'title': title,
+        'message': message,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw Exception(
+        data['message'] ?? 'Unable to publish notice.',
+      );
+    }
+  }
+
+// UPDATE NOTICE
+  static Future<void> updateNotice({
+    required String id,
+    required String title,
+    required String message,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/notices/$id'),
+      headers: headers,
+      body: jsonEncode({
+        'title': title,
+        'message': message,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(
+        data['message'] ?? 'Unable to update notice.',
+      );
+    }
+  }
+
+// DELETE NOTICE
+  static Future<void> deleteNotice(String id) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/notices/$id'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(
+        data['message'] ?? 'Unable to delete notice.',
+      );
+    }
+  }
+
 }

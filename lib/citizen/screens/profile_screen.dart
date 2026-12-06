@@ -1,7 +1,7 @@
 import 'package:wardly_app/shared/screens/welcome_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-
+import 'package:wardly_app/shared/screens/role_selection_screen.dart';
 import '../../shared/models/user_model.dart';
 import '../../shared/services/auth_services.dart';
 
@@ -511,7 +511,7 @@ class ProfileScreen extends StatelessWidget {
                 if (context.mounted) {
                   Navigator.of(context).pushAndRemoveUntil(
                     MaterialPageRoute(
-                      builder: (context) => const WelcomeScreen(),
+                      builder: (context) => const RoleSelectionScreen(),
                     ),
                         (route) => false,
                   );

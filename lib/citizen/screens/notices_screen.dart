@@ -1,7 +1,6 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../shared/services/api_service.dart';
 
 const Color wardGreen = Color(0xFF07834B);
 const Color wardDarkGreen = Color(0xFF075B38);
@@ -15,78 +14,39 @@ class NoticesScreen extends StatefulWidget {
 }
 
 class _NoticesScreenState extends State<NoticesScreen> {
-  late Future<Map<String, dynamic>> _citizenFuture;
+  late Future<List<dynamic>> _noticesFuture;
 
   @override
   void initState() {
     super.initState();
-    _citizenFuture = _loadCitizenDetails();
+    _loadNotices();
   }
 
-  Future<Map<String, dynamic>> _loadCitizenDetails() async {
-    final user = FirebaseAuth.instance.currentUser;
+  void _loadNotices() {
+    _noticesFuture = ApiService.getCitizenNotices();
+  }
 
-    if (user == null) {
-      throw Exception('Please log in again.');
-    }
+  Future<void> _refreshNotices() async {
+    setState(() {
+      _loadNotices();
+    });
 
-    debugPrint('========== CITIZEN NOTICE DEBUG ==========');
-    debugPrint('CITIZEN UID: ${user.uid}');
-
-    final snapshot = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .get();
-
-    final citizen = snapshot.data();
-
-    debugPrint('PROFILE DOCUMENT EXISTS: ${snapshot.exists}');
-    debugPrint('PROFILE DOCUMENT ID: ${snapshot.id}');
-    debugPrint('PROFILE FIELD NAMES: ${citizen?.keys.toList()}');
-
-    if (citizen == null) {
-      throw Exception('Citizen profile was not found.');
-    }
-
-    final municipality = citizen['municipality']?.toString();
-    final wardNumber = citizen['wardNumber']?.toString();
-
-    debugPrint('CITIZEN MUNICIPALITY: $municipality');
-    debugPrint('CITIZEN WARD NUMBER: $wardNumber');
-
-    if (municipality == null ||
-        municipality.isEmpty ||
-        wardNumber == null ||
-        wardNumber.isEmpty) {
-      throw Exception(
-        'Municipality or ward number is missing from your citizen profile.',
-      );
-    }
-
-    debugPrint('CITIZEN PROFILE LOADED SUCCESSFULLY');
-    debugPrint('=========================================');
-
-    return {
-      'municipality': municipality,
-      'wardNumber': wardNumber,
-    };
+    await _noticesFuture;
   }
 
   String _formatDate(dynamic value) {
-    DateTime? date;
+    if (value == null) return 'Date not available';
 
-    if (value is Timestamp) {
-      date = value.toDate();
-    } else if (value is DateTime) {
-      date = value;
-    }
+    final date = DateTime.tryParse(value.toString());
 
-    if (date == null) return 'Date not set';
+    if (date == null) return 'Date not available';
 
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
+    final localDate = date.toLocal();
 
-    return '$day/$month/${date.year}';
+    final day = localDate.day.toString().padLeft(2, '0');
+    final month = localDate.month.toString().padLeft(2, '0');
+
+    return '$day/$month/${localDate.year}';
   }
 
   @override
@@ -109,128 +69,69 @@ class _NoticesScreenState extends State<NoticesScreen> {
           ),
         ),
       ),
-      body: FutureBuilder<Map<String, dynamic>>(
-        future: _citizenFuture,
-        builder: (context, citizenSnapshot) {
-          if (citizenSnapshot.connectionState == ConnectionState.waiting) {
+      body: FutureBuilder<List<dynamic>>(
+        future: _noticesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(color: wardGreen),
             );
           }
 
-          if (citizenSnapshot.hasError || !citizenSnapshot.hasData) {
-            debugPrint(
-              'CITIZEN PROFILE ERROR: ${citizenSnapshot.error}',
-            );
-
+          if (snapshot.hasError) {
             return _errorState(
-              citizenSnapshot.error?.toString() ??
-                  'Could not load citizen details.',
+              snapshot.error.toString(),
             );
           }
 
-          final municipality =
-          citizenSnapshot.data!['municipality'] as String;
-          final wardNumber =
-          citizenSnapshot.data!['wardNumber'] as String;
+          final notices = snapshot.data ?? [];
 
-          debugPrint('========== NOTICE QUERY DEBUG ==========');
-          debugPrint('QUERY MUNICIPALITY: $municipality');
-          debugPrint('QUERY WARD NUMBER: $wardNumber');
+          return RefreshIndicator(
+            color: wardGreen,
+            onRefresh: _refreshNotices,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
+              children: [
+                _buildSummaryCard(notices.length),
 
-          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('notices')
-                .where('municipality', isEqualTo: municipality)
-                .where('wardNumber', isEqualTo: wardNumber)
-                .snapshots(),
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                debugPrint('NOTICE QUERY ERROR: ${snapshot.error}');
-                debugPrint('========================================');
+                const SizedBox(height: 23),
 
-                return _errorState(
-                  'Unable to load notices.\n${snapshot.error}',
-                );
-              }
-
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: wardGreen),
-                );
-              }
-
-              final documents = (snapshot.data?.docs ?? []).where((doc) {
-                final status =
-                doc.data()['status']?.toString().toLowerCase();
-
-                return status == null || status == 'published';
-              }).toList();
-
-              debugPrint('TOTAL MATCHING NOTICES: ${documents.length}');
-
-              for (final document in documents) {
-                debugPrint(
-                  'NOTICE: ${document.data()['title']}',
-                );
-              }
-
-              debugPrint('========================================');
-
-              documents.sort((a, b) {
-                final aDate = a.data()['publicationDate'];
-                final bDate = b.data()['publicationDate'];
-
-                final aTime = aDate is Timestamp
-                    ? aDate.toDate()
-                    : DateTime(2000);
-
-                final bTime = bDate is Timestamp
-                    ? bDate.toDate()
-                    : DateTime(2000);
-
-                return bTime.compareTo(aTime);
-              });
-
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
-                children: [
-                  _buildSummaryCard(documents.length),
-                  const SizedBox(height: 23),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Published Notices',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                          color: colors.onSurface,
-                        ),
-                      ),
-                      Text(
-                        '${documents.length} notices',
-                        style: const TextStyle(
-                          color: wardGreen,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (documents.isEmpty)
-                    _emptyState(context)
-                  else
-                    ...documents.map(
-                          (document) => _noticeCard(
-                        document.data(),
-                        context,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Published Notices',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                        color: colors.onSurface,
                       ),
                     ),
-                ],
-              );
-            },
+                    Text(
+                      '${notices.length} notices',
+                      style: const TextStyle(
+                        color: wardGreen,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                if (notices.isEmpty)
+                  _emptyState(context)
+                else
+                  ...notices.map(
+                        (notice) => _noticeCard(
+                      Map<String, dynamic>.from(notice),
+                      context,
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -310,9 +211,9 @@ class _NoticesScreenState extends State<NoticesScreen> {
       ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = notice['title']?.toString() ?? 'Untitled Notice';
-    final category = notice['category']?.toString() ?? 'Other';
-    final imageUrl = notice['imageUrl']?.toString();
+
+    final title = notice['Title']?.toString() ?? 'Untitled Notice';
+    final message = notice['Message']?.toString() ?? '';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 15),
@@ -332,83 +233,71 @@ class _NoticesScreenState extends State<NoticesScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (imageUrl != null && imageUrl.isNotEmpty)
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(19),
-              ),
-              child: Image.network(
-                imageUrl,
-                height: 155,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _categoryBadge('Official Announcement', context),
+
+            const SizedBox(height: 10),
+
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: colors.onSurface,
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 12, 13),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+
+            const SizedBox(height: 7),
+
+            Text(
+              message,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 12,
+                height: 1.45,
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            Row(
               children: [
-                _categoryBadge(category, context),
-                const SizedBox(height: 9),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: colors.onSurface,
-                  ),
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 14,
+                  color: colors.onSurfaceVariant,
                 ),
-                const SizedBox(height: 7),
-                Text(
-                  notice['description']?.toString() ?? '',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
-                    fontSize: 12,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.calendar_today_outlined,
-                      size: 14,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _formatDate(notice['CreatedAt']),
+                    style: TextStyle(
                       color: colors.onSurfaceVariant,
+                      fontSize: 11,
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _formatDate(notice['publicationDate']),
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 11,
-                        ),
-                      ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _showNoticeDetails(notice),
+                  child: const Text(
+                    'View Details',
+                    style: TextStyle(
+                      color: wardGreen,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
                     ),
-                    TextButton(
-                      onPressed: () => _showNoticeDetails(notice),
-                      child: const Text(
-                        'View Details',
-                        style: TextStyle(
-                          color: wardGreen,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -416,8 +305,6 @@ class _NoticesScreenState extends State<NoticesScreen> {
   void _showNoticeDetails(Map<String, dynamic> notice) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final imageUrl = notice['imageUrl']?.toString();
-    final documentUrl = notice['documentUrl']?.toString();
 
     showModalBottomSheet(
       context: context,
@@ -430,7 +317,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
       ),
       builder: (sheetContext) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.75,
+        initialChildSize: 0.70,
         maxChildSize: 0.95,
         builder: (context, controller) => ListView(
           controller: controller,
@@ -446,9 +333,11 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 ),
               ),
             ),
+
             const SizedBox(height: 22),
+
             Text(
-              notice['title']?.toString() ?? 'Untitled Notice',
+              notice['Title']?.toString() ?? 'Untitled Notice',
               style: TextStyle(
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
@@ -457,71 +346,56 @@ class _NoticesScreenState extends State<NoticesScreen> {
                     : wardDarkGreen,
               ),
             ),
+
             const SizedBox(height: 12),
-            _categoryBadge(
-              notice['category']?.toString() ?? 'Other',
-              context,
-            ),
-            const SizedBox(height: 18),
-            if (imageUrl != null && imageUrl.isNotEmpty) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.network(
-                  imageUrl,
-                  height: 210,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox(
-                    height: 100,
-                    child: Center(child: Text('Image unavailable')),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-            ],
+
+            _categoryBadge('Official Announcement', context),
+
+            const SizedBox(height: 22),
+
             Text(
-              'Description',
+              'Notice Details',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
                 color: colors.onSurface,
               ),
             ),
-            const SizedBox(height: 8),
+
+            const SizedBox(height: 9),
+
             Text(
-              notice['description']?.toString() ?? '',
+              notice['Message']?.toString() ?? '',
               style: TextStyle(
                 fontSize: 14,
                 height: 1.6,
                 color: colors.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 18),
+
+            const SizedBox(height: 22),
+
             _detailRow(
               Icons.calendar_month_outlined,
               'Publication date',
-              _formatDate(notice['publicationDate']),
+              _formatDate(notice['CreatedAt']),
               context,
             ),
+
             _detailRow(
               Icons.location_city_outlined,
               'Municipality',
-              notice['municipality']?.toString() ?? 'Not specified',
+              notice['Municipality']?.toString() ?? 'Not specified',
               context,
             ),
+
             _detailRow(
               Icons.location_on_outlined,
               'Ward',
-              notice['wardNumber']?.toString() ?? 'Not specified',
+              notice['WardNumber']?.toString() ?? 'All wards',
               context,
             ),
-            if (documentUrl != null && documentUrl.isNotEmpty)
-              _detailRow(
-                Icons.description_outlined,
-                'Attached document',
-                notice['documentName']?.toString() ?? 'Document attached',
-                context,
-              ),
+
             const SizedBox(height: 25),
           ],
         ),
@@ -548,7 +422,9 @@ class _NoticesScreenState extends State<NoticesScreen> {
             size: 58,
             color: Color(0xFF9BC9AD),
           ),
+
           const SizedBox(height: 14),
+
           Text(
             'No notices yet',
             style: TextStyle(
@@ -557,7 +433,9 @@ class _NoticesScreenState extends State<NoticesScreen> {
               color: colors.onSurface,
             ),
           ),
+
           const SizedBox(height: 7),
+
           Text(
             'New announcements will appear here.',
             textAlign: TextAlign.center,
@@ -575,10 +453,52 @@ class _NoticesScreenState extends State<NoticesScreen> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.red),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline,
+              color: Colors.red,
+              size: 45,
+            ),
+
+            const SizedBox(height: 12),
+
+            const Text(
+              'Unable to load notices',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.red,
+                fontSize: 12,
+              ),
+            ),
+
+            const SizedBox(height: 15),
+
+            ElevatedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _loadNotices();
+                });
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try Again'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: wardGreen,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -586,7 +506,8 @@ class _NoticesScreenState extends State<NoticesScreen> {
 }
 
 Widget _categoryBadge(String category, BuildContext context) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final isDark =
+      Theme.of(context).brightness == Brightness.dark;
 
   return Container(
     padding: const EdgeInsets.symmetric(
@@ -622,6 +543,7 @@ Widget _detailRow(
       children: [
         Icon(icon, size: 18, color: wardGreen),
         const SizedBox(width: 10),
+
         Text(
           '$title: ',
           style: TextStyle(
@@ -630,6 +552,7 @@ Widget _detailRow(
             color: colors.onSurface,
           ),
         ),
+
         Expanded(
           child: Text(
             value,

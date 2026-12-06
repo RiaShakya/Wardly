@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../shared/services/auth_services.dart';
 import '../../shared/theme.dart';
+import 'package:wardly_app/shared/screens/role_selection_screen.dart';
 
 import 'profile_screen.dart';
 import 'ward_services_screen.dart';
@@ -217,8 +218,27 @@ class MoreScreen extends StatelessWidget {
                 },
               );
 
-              if (confirm == true) {
+              if (confirm != true) return;
+
+              try {
                 await AuthService().logout();
+
+                if (!context.mounted) return;
+
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(
+                    builder: (context) => const RoleSelectionScreen(),
+                  ),
+                      (route) => false,
+                );
+              } catch (e) {
+                if (!context.mounted) return;
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Sign out failed: $e'),
+                  ),
+                );
               }
             },
             icon: const Icon(Icons.logout),
