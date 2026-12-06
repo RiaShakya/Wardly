@@ -7,7 +7,12 @@ const Color wardDarkGreen = Color(0xFF075B38);
 const Color wardBackground = Color(0xFFF5F8F6);
 
 class NoticesScreen extends StatefulWidget {
-  const NoticesScreen({super.key});
+  final VoidCallback? onBackPressed;
+
+  const NoticesScreen({
+    super.key,
+    this.onBackPressed,
+  });
 
   @override
   State<NoticesScreen> createState() => _NoticesScreenState();
@@ -42,7 +47,6 @@ class _NoticesScreenState extends State<NoticesScreen> {
     if (date == null) return 'Date not available';
 
     final localDate = date.toLocal();
-
     final day = localDate.day.toString().padLeft(2, '0');
     final month = localDate.month.toString().padLeft(2, '0');
 
@@ -58,6 +62,17 @@ class _NoticesScreenState extends State<NoticesScreen> {
     return Scaffold(
       backgroundColor: isDark ? colors.surface : wardBackground,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: Icon(
+            Icons.arrow_back,
+            color: isDark ? colors.onSurface : wardDarkGreen,
+          ),
+          onPressed: widget.onBackPressed ??
+                  () {
+                Navigator.maybePop(context);
+              },
+        ),
         backgroundColor: colors.surface,
         foregroundColor: isDark ? colors.onSurface : wardDarkGreen,
         elevation: 0,
@@ -79,9 +94,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
           }
 
           if (snapshot.hasError) {
-            return _errorState(
-              snapshot.error.toString(),
-            );
+            return _errorState(snapshot.error.toString());
           }
 
           final notices = snapshot.data ?? [];
@@ -94,9 +107,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
               children: [
                 _buildSummaryCard(notices.length),
-
                 const SizedBox(height: 23),
-
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -118,9 +129,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 14),
-
                 if (notices.isEmpty)
                   _emptyState(context)
                 else
@@ -239,9 +248,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _categoryBadge('Official Announcement', context),
-
             const SizedBox(height: 10),
-
             Text(
               title,
               style: TextStyle(
@@ -250,9 +257,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 color: colors.onSurface,
               ),
             ),
-
             const SizedBox(height: 7),
-
             Text(
               message,
               maxLines: 3,
@@ -263,9 +268,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 height: 1.45,
               ),
             ),
-
             const SizedBox(height: 12),
-
             Row(
               children: [
                 Icon(
@@ -333,9 +336,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 ),
               ),
             ),
-
             const SizedBox(height: 22),
-
             Text(
               notice['Title']?.toString() ?? 'Untitled Notice',
               style: TextStyle(
@@ -346,13 +347,9 @@ class _NoticesScreenState extends State<NoticesScreen> {
                     : wardDarkGreen,
               ),
             ),
-
             const SizedBox(height: 12),
-
             _categoryBadge('Official Announcement', context),
-
             const SizedBox(height: 22),
-
             Text(
               'Notice Details',
               style: TextStyle(
@@ -361,9 +358,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 color: colors.onSurface,
               ),
             ),
-
             const SizedBox(height: 9),
-
             Text(
               notice['Message']?.toString() ?? '',
               style: TextStyle(
@@ -372,30 +367,25 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 color: colors.onSurfaceVariant,
               ),
             ),
-
             const SizedBox(height: 22),
-
             _detailRow(
               Icons.calendar_month_outlined,
               'Publication date',
               _formatDate(notice['CreatedAt']),
               context,
             ),
-
             _detailRow(
               Icons.location_city_outlined,
               'Municipality',
               notice['Municipality']?.toString() ?? 'Not specified',
               context,
             ),
-
             _detailRow(
               Icons.location_on_outlined,
               'Ward',
               notice['WardNumber']?.toString() ?? 'All wards',
               context,
             ),
-
             const SizedBox(height: 25),
           ],
         ),
@@ -422,9 +412,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
             size: 58,
             color: Color(0xFF9BC9AD),
           ),
-
           const SizedBox(height: 14),
-
           Text(
             'No notices yet',
             style: TextStyle(
@@ -433,9 +421,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
               color: colors.onSurface,
             ),
           ),
-
           const SizedBox(height: 7),
-
           Text(
             'New announcements will appear here.',
             textAlign: TextAlign.center,
@@ -461,9 +447,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
               color: Colors.red,
               size: 45,
             ),
-
             const SizedBox(height: 12),
-
             const Text(
               'Unable to load notices',
               style: TextStyle(
@@ -471,9 +455,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 8),
-
             Text(
               message,
               textAlign: TextAlign.center,
@@ -482,9 +464,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 fontSize: 12,
               ),
             ),
-
             const SizedBox(height: 15),
-
             ElevatedButton.icon(
               onPressed: () {
                 setState(() {
@@ -506,8 +486,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
 }
 
 Widget _categoryBadge(String category, BuildContext context) {
-  final isDark =
-      Theme.of(context).brightness == Brightness.dark;
+  final isDark = Theme.of(context).brightness == Brightness.dark;
 
   return Container(
     padding: const EdgeInsets.symmetric(
@@ -543,7 +522,6 @@ Widget _detailRow(
       children: [
         Icon(icon, size: 18, color: wardGreen),
         const SizedBox(width: 10),
-
         Text(
           '$title: ',
           style: TextStyle(
@@ -552,7 +530,6 @@ Widget _detailRow(
             color: colors.onSurface,
           ),
         ),
-
         Expanded(
           child: Text(
             value,

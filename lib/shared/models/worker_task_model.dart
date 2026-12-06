@@ -57,8 +57,7 @@ class WorkerTaskModel {
           ? null
           : DateTime.tryParse(json['CompletedAt'].toString()),
       reportStatus: json['ReportStatus']?.toString(),
-      category: json['Category']?.toString(),
-      citizenId: json['CitizenID']?.toString(),
+      category: json['ReportCategory']?.toString(),      citizenId: json['CitizenID']?.toString(),
     );
   }
 
