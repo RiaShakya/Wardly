@@ -2,13 +2,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../shared/constants.dart';
 import '../../shared/services/report_service.dart';
 import '../../shared/services/cloudinary_service.dart';
+import '../../shared/services/location_service.dart';
 
 const Color reportFormGreen = Color(0xFF07845B);
 const Color reportFormDark = Color(0xFF19352A);
@@ -31,8 +31,11 @@ class _ReportScreenState extends State<ReportScreen> {
 
   final ImagePicker picker = ImagePicker();
 
-  String? selectedCategory;
+  late final Stream<List<MunicipalityOption>> municipalitiesStream;
 
+  List<MunicipalityOption> loadedMunicipalities = [];
+
+  String? selectedCategory;
   String? selectedMunicipalityId;
   String? selectedMunicipality;
   String? selectedWard;
@@ -40,7 +43,11 @@ class _ReportScreenState extends State<ReportScreen> {
   File? selectedImage;
   bool submitting = false;
 
-  final FirebaseFirestore db = FirebaseFirestore.instance;
+  @override
+  void initState() {
+    super.initState();
+    municipalitiesStream = LocationService().getMunicipalities();
+  }
 
   @override
   void dispose() {
@@ -154,8 +161,7 @@ class _ReportScreenState extends State<ReportScreen> {
       String? imageUrl;
 
       if (selectedImage != null) {
-        imageUrl = await CloudinaryService()
-            .uploadImage(selectedImage!);
+        imageUrl = await CloudinaryService().uploadImage(selectedImage!);
       }
 
       await ReportService().createReport(
@@ -241,14 +247,12 @@ class _ReportScreenState extends State<ReportScreen> {
                       'Select a category',
                       Icons.category_outlined,
                     ),
-                    items: WardlyConstants.reportCategories.map(
-                          (category) {
-                        return DropdownMenuItem<String>(
-                          value: category,
-                          child: Text(category),
-                        );
-                      },
-                    ).toList(),
+                    items: WardlyConstants.reportCategories.map((category) {
+                      return DropdownMenuItem<String>(
+                        value: category,
+                        child: Text(category),
+                      );
+                    }).toList(),
                     onChanged: submitting
                         ? null
                         : (value) {
@@ -300,8 +304,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                     ),
                     validator: (value) {
-                      return value == null ||
-                          value.trim().length < 10
+                      return value == null || value.trim().length < 10
                           ? 'Please enter at least 10 characters'
                           : null;
                     },
@@ -319,76 +322,7 @@ class _ReportScreenState extends State<ReportScreen> {
 
                   _fieldLabel('Municipality'),
 
-                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: db
-                        .collection('municipalities')
-                        .orderBy('name')
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Text(
-                          'Unable to load municipalities.',
-                          style: TextStyle(color: Colors.red),
-                        );
-                      }
-
-                      if (!snapshot.hasData) {
-                        return const LinearProgressIndicator(
-                          color: reportFormGreen,
-                        );
-                      }
-
-                      final municipalities = snapshot.data!.docs;
-
-                      final validSelectedId =
-                      municipalities.any(
-                            (doc) => doc.id == selectedMunicipalityId,
-                      )
-                          ? selectedMunicipalityId
-                          : null;
-
-                      return DropdownButtonFormField<String>(
-                        initialValue: validSelectedId,
-                        isExpanded: true,
-                        decoration: _inputDecoration(
-                          'Select municipality',
-                          Icons.location_city_outlined,
-                        ),
-                        items: municipalities.map((doc) {
-                          final data = doc.data();
-
-                          return DropdownMenuItem<String>(
-                            value: doc.id,
-                            child: Text(
-                              data['name']?.toString() ?? 'Unnamed',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: submitting
-                            ? null
-                            : (value) {
-                          final selectedDoc =
-                          municipalities.firstWhere(
-                                (doc) => doc.id == value,
-                          );
-
-                          setState(() {
-                            selectedMunicipalityId = value;
-                            selectedMunicipality =
-                                selectedDoc.data()['name']
-                                    ?.toString();
-                            selectedWard = null;
-                          });
-                        },
-                        validator: (value) {
-                          return value == null
-                              ? 'Please select a municipality'
-                              : null;
-                        },
-                      );
-                    },
-                  ),
+                  _buildMunicipalityDropdown(),
 
                   const SizedBox(height: 17),
 
@@ -451,6 +385,77 @@ class _ReportScreenState extends State<ReportScreen> {
     );
   }
 
+  Widget _buildMunicipalityDropdown() {
+    return StreamBuilder<List<MunicipalityOption>>(
+      stream: municipalitiesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text(
+            'Unable to load municipalities. Please try again.',
+            style: TextStyle(color: Colors.red),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const LinearProgressIndicator(
+            color: reportFormGreen,
+          );
+        }
+
+        loadedMunicipalities = snapshot.data ?? [];
+
+        if (loadedMunicipalities.isEmpty) {
+          return const Text(
+            'No municipalities are available.',
+            style: TextStyle(color: Colors.red),
+          );
+        }
+
+        final validSelectedId = loadedMunicipalities.any(
+              (item) => item.id == selectedMunicipalityId,
+        )
+            ? selectedMunicipalityId
+            : null;
+
+        return DropdownButtonFormField<String>(
+          initialValue: validSelectedId,
+          isExpanded: true,
+          decoration: _inputDecoration(
+            'Select municipality',
+            Icons.location_city_outlined,
+          ),
+          items: loadedMunicipalities.map((municipality) {
+            return DropdownMenuItem<String>(
+              value: municipality.id,
+              child: Text(
+                municipality.name,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: submitting
+              ? null
+              : (value) {
+            final selected = loadedMunicipalities.firstWhere(
+                  (item) => item.id == value,
+            );
+
+            setState(() {
+              selectedMunicipalityId = value;
+              selectedMunicipality = selected.name;
+              selectedWard = null;
+            });
+          },
+          validator: (value) {
+            return value == null
+                ? 'Please select a municipality'
+                : null;
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildWardDropdown() {
     if (selectedMunicipalityId == null) {
       return DropdownButtonFormField<String>(
@@ -470,62 +475,47 @@ class _ReportScreenState extends State<ReportScreen> {
       );
     }
 
-    return FutureBuilder<
-        DocumentSnapshot<Map<String, dynamic>>>(
-      future: db
-          .collection('municipalities')
-          .doc(selectedMunicipalityId)
-          .get(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Text(
-            'Unable to load wards.',
-            style: TextStyle(color: Colors.red),
-          );
-        }
+    final matchingMunicipalities = loadedMunicipalities.where(
+          (item) => item.id == selectedMunicipalityId,
+    );
 
-        if (!snapshot.hasData) {
-          return const LinearProgressIndicator(
-            color: reportFormGreen,
-          );
-        }
+    if (matchingMunicipalities.isEmpty) {
+      return const Text(
+        'Municipality information is unavailable.',
+        style: TextStyle(color: Colors.red),
+      );
+    }
 
-        final data = snapshot.data!.data();
+    final municipality = matchingMunicipalities.first;
+    final wards = municipality.wards;
 
-        final List<String> wards =
-        (data?['wards'] as List<dynamic>? ?? [])
-            .map((ward) => ward.toString())
-            .toList();
+    final validSelectedWard =
+    wards.contains(selectedWard) ? selectedWard : null;
 
-        final validSelectedWard =
-        wards.contains(selectedWard) ? selectedWard : null;
-
-        return DropdownButtonFormField<String>(
-          initialValue: validSelectedWard,
-          isExpanded: true,
-          decoration: _inputDecoration(
-            'Select ward number',
-            Icons.numbers,
-          ),
-          items: wards.map((ward) {
-            return DropdownMenuItem<String>(
-              value: ward,
-              child: Text('Ward $ward'),
-            );
-          }).toList(),
-          onChanged: submitting
-              ? null
-              : (value) {
-            setState(() {
-              selectedWard = value;
-            });
-          },
-          validator: (value) {
-            return value == null
-                ? 'Please select a ward'
-                : null;
-          },
+    return DropdownButtonFormField<String>(
+      initialValue: validSelectedWard,
+      isExpanded: true,
+      decoration: _inputDecoration(
+        'Select ward number',
+        Icons.numbers,
+      ),
+      items: wards.map((ward) {
+        return DropdownMenuItem<String>(
+          value: ward,
+          child: Text('Ward $ward'),
         );
+      }).toList(),
+      onChanged: submitting
+          ? null
+          : (value) {
+        setState(() {
+          selectedWard = value;
+        });
+      },
+      validator: (value) {
+        return value == null
+            ? 'Please select a ward'
+            : null;
       },
     );
   }

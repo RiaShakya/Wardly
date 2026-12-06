@@ -1,6 +1,9 @@
 
 import 'package:flutter/material.dart';
+
 import '../services/app_settings.dart';
+import 'package:wardly_app/shared/models/report_model.dart';
+import 'package:wardly_app/shared/services/report_service.dart';
 
 const Color detailGreen = Color(0xFF07845B);
 const Color detailInk = Color(0xFF19352A);
@@ -14,16 +17,12 @@ String detailText(String english) {
 
   const translations = {
     'Report Details': 'रिपोर्टको विवरण',
-    'COMPLAINT INFORMATION': 'गुनासोको जानकारी',
-    'Complaint Description': 'गुनासोको विवरण',
-    'A complaint has been submitted by a citizen regarding this issue. The Ward Officer is requested to review the complaint, inspect the situation and take the necessary action.':
-    'यस समस्याका सम्बन्धमा नागरिकबाट गुनासो प्राप्त भएको छ। वडा अधिकारीलाई गुनासो समीक्षा गर्न, अवस्थाको निरीक्षण गर्न र आवश्यक कारबाही गर्न अनुरोध गरिन्छ।',
+    'REPORT INFORMATION': 'रिपोर्टको जानकारी',
+    'Report Description': 'रिपोर्टको विवरण',
     'Attached Photo': 'संलग्न फोटो',
-    'No complaint photo connected': 'कुनै गुनासोको फोटो संलग्न छैन',
-    'Photo preview will appear here': 'फोटो यहाँ देखिनेछ',
-    'Complaint Location': 'गुनासोको स्थान',
-    'Map location will appear here': 'नक्सामा स्थान यहाँ देखिनेछ',
-    'Update Complaint Status': 'गुनासोको स्थिति अपडेट गर्नुहोस्',
+    'No report photo attached': 'कुनै रिपोर्टको फोटो संलग्न छैन',
+    'Report Location': 'रिपोर्टको स्थान',
+    'Update Report Status': 'रिपोर्टको स्थिति अपडेट गर्नुहोस्',
     'Current status': 'हालको स्थिति',
     'Officer Remarks': 'अधिकारीको टिप्पणी',
     'Write your inspection notes or remarks...':
@@ -31,7 +30,6 @@ String detailText(String english) {
     'Save Changes': 'परिवर्तनहरू सुरक्षित गर्नुहोस्',
     'Reset Status': 'स्थिति रिसेट गर्नुहोस्',
     'Clear Remarks': 'टिप्पणी हटाउनुहोस्',
-    'Status reset successfully': 'स्थिति सफलतापूर्वक रिसेट भयो',
     'Remarks cleared': 'टिप्पणी हटाइयो',
     'Pending': 'बाँकी',
     'In Progress': 'प्रगतिमा',
@@ -45,25 +43,21 @@ String detailText(String english) {
     'Streetlight Not Working': 'सडक बत्तीले काम नगरेको',
     'Electricity': 'विद्युत्',
     'Ward area': 'वडा क्षेत्र',
+    'Loading report details...': 'रिपोर्टको विवरण लोड हुँदैछ...',
+    'Unable to load report': 'रिपोर्ट लोड गर्न सकिएन',
+    'Try Again': 'फेरि प्रयास गर्नुहोस्',
+    'Report updated successfully': 'रिपोर्ट सफलतापूर्वक अपडेट भयो',
   };
 
   return translations[english] ?? english;
 }
 
 class ReportDetailsScreen extends StatefulWidget {
-  final String title;
-  final String category;
-  final String location;
-  final String status;
-  final String date;
+  final String reportId;
 
   const ReportDetailsScreen({
     super.key,
-    required this.title,
-    required this.category,
-    required this.location,
-    required this.status,
-    required this.date,
+    required this.reportId,
   });
 
   @override
@@ -72,10 +66,19 @@ class ReportDetailsScreen extends StatefulWidget {
 }
 
 class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
-  late String currentStatus;
+  final ReportService reportService = ReportService();
 
   final TextEditingController remarksController =
   TextEditingController();
+
+  late Future<ReportModel> reportFuture;
+
+  String currentStatus = 'Pending';
+  String originalStatus = 'Pending';
+  String originalRemarks = '';
+
+  bool isSaving = false;
+  bool remarksLoaded = false;
 
   final List<String> statusOptions = [
     'Pending',
@@ -86,9 +89,33 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
   @override
   void initState() {
     super.initState();
-    currentStatus = statusOptions.contains(widget.status)
-        ? widget.status
-        : 'Pending';
+    reportFuture = loadReport();
+  }
+
+  Future<ReportModel> loadReport() async {
+    final report =
+    await reportService.getReportDetails(widget.reportId);
+
+    if (!remarksLoaded) {
+      currentStatus = statusOptions.contains(report.status)
+          ? report.status
+          : 'Pending';
+
+      originalStatus = currentStatus;
+      originalRemarks = report.officerRemarks;
+
+      remarksController.text = originalRemarks;
+      remarksLoaded = true;
+    }
+
+    return report;
+  }
+
+  void refreshReport() {
+    setState(() {
+      remarksLoaded = false;
+      reportFuture = loadReport();
+    });
   }
 
   @override
@@ -119,8 +146,129 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
     }
   }
 
-  void saveChanges() {
-    Navigator.pop(context, currentStatus);
+  String formatDate(DateTime? date) {
+    if (date == null) return 'Date unavailable';
+
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+
+    return '$day/$month/${date.year}';
+  }
+
+  Future<void> saveChanges() async {
+    if (isSaving) return;
+
+    setState(() {
+      isSaving = true;
+    });
+
+    try {
+      await reportService.updateReportStatus(
+        widget.reportId,
+        currentStatus,
+        officerRemarks: remarksController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            detailText('Report updated successfully'),
+          ),
+          backgroundColor: detailGreen,
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.toString().replaceFirst('Exception: ', ''),
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isSaving = false;
+        });
+      }
+    }
+  }
+
+  void resetChanges() {
+    setState(() {
+      currentStatus = originalStatus;
+      remarksController.text = originalRemarks;
+    });
+  }
+
+  Widget buildPhoto(
+      ReportModel report,
+      Color mutedColor,
+      Color borderColor,
+      bool isDark,
+      ColorScheme colors,
+      ) {
+    final imageUrl = report.imageUrl;
+
+    return Container(
+      width: double.infinity,
+      height: 190,
+      decoration: BoxDecoration(
+        color: isDark
+            ? colors.surfaceContainerHighest
+            : const Color(0xFFE9EFEA),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: imageUrl != null && imageUrl.trim().isNotEmpty
+          ? Image.network(
+        imageUrl,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+
+          return const Center(
+            child: CircularProgressIndicator(
+              color: detailGreen,
+            ),
+          );
+        },
+        errorBuilder: (context, error, stackTrace) {
+          return buildPhotoPlaceholder(mutedColor);
+        },
+      )
+          : buildPhotoPlaceholder(mutedColor),
+    );
+  }
+
+  Widget buildPhotoPlaceholder(Color mutedColor) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(
+          Icons.image_outlined,
+          color: detailGreen,
+          size: 43,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          detailText('No report photo attached'),
+          style: TextStyle(
+            color: mutedColor,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -143,7 +291,6 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
           body: SafeArea(
             child: Column(
               children: [
-                // HEADER
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 20, 15),
                   child: Row(
@@ -165,269 +312,238 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                           ),
                         ),
                       ),
-                      PopupMenuButton<String>(
+                      IconButton(
+                        onPressed: refreshReport,
                         icon: const Icon(
-                          Icons.more_horiz_rounded,
+                          Icons.refresh_rounded,
                           color: detailGreen,
                         ),
-                        color: cardColor,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        onSelected: (value) {
-                          if (value == 'reset') {
-                            setState(() {
-                              currentStatus =
-                              statusOptions.contains(widget.status)
-                                  ? widget.status
-                                  : 'Pending';
-                            });
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  detailText('Status reset successfully'),
-                                ),
-                              ),
-                            );
-                          } else if (value == 'clear') {
-                            remarksController.clear();
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  detailText('Remarks cleared'),
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          PopupMenuItem(
-                            value: 'reset',
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.refresh,
-                                  color: detailGreen,
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  detailText('Reset Status'),
-                                  style: TextStyle(color: textColor),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'clear',
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.red,
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  detailText('Clear Remarks'),
-                                  style: TextStyle(color: textColor),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),
                 ),
 
-                // SCROLLABLE CONTENT
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // COMPLAINT SUMMARY
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                Color(0xFF087B55),
-                                Color(0xFF16A575),
+                  child: FutureBuilder<ReportModel>(
+                    future: reportFuture,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState ==
+                          ConnectionState.waiting) {
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: detailGreen,
+                          ),
+                        );
+                      }
+
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(25),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: Colors.red,
+                                  size: 45,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  detailText('Unable to load report'),
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  snapshot.error.toString(),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: mutedColor,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                ElevatedButton(
+                                  onPressed: refreshReport,
+                                  child: Text(
+                                    detailText('Try Again'),
+                                  ),
+                                ),
                               ],
                             ),
-                            borderRadius: BorderRadius.circular(23),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                detailText('COMPLAINT INFORMATION'),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 10,
-                                  letterSpacing: 1.2,
-                                  fontWeight: FontWeight.bold,
+                        );
+                      }
+
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: Text('No report found.'),
+                        );
+                      }
+
+                      final report = snapshot.data!;
+
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          25,
+                        ),
+                        child: Column(
+                          crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                          children: [
+                            // REPORT SUMMARY
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF087B55),
+                                    Color(0xFF16A575),
+                                  ],
                                 ),
+                                borderRadius:
+                                BorderRadius.circular(23),
                               ),
-                              const SizedBox(height: 13),
-                              Text(
-                                detailText(widget.title),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                detailText(widget.category),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              Row(
+                              child: Column(
+                                crossAxisAlignment:
+                                CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(
-                                    Icons.calendar_today_rounded,
-                                    color: Colors.white70,
-                                    size: 14,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Expanded(
-                                    child: Text(
-                                      widget.date,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                      ),
+                                  Text(
+                                    detailText('REPORT INFORMATION'),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 10,
+                                      letterSpacing: 1.2,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
+                                  const SizedBox(height: 13),
+                                  Text(
+                                    detailText(report.title),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.w900,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.18,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    detailText(report.category),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.calendar_today_rounded,
+                                        color: Colors.white70,
+                                        size: 14,
                                       ),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      detailText(currentStatus),
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          formatDate(report.createdAt),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      Container(
+                                        padding:
+                                        const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          borderRadius:
+                                          BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          detailText(currentStatus),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 23),
-
-                        // DESCRIPTION
-                        SectionHeading(
-                          title: 'Complaint Description',
-                          icon: Icons.description_outlined,
-                          textColor: textColor,
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        InfoCard(
-                          cardColor: cardColor,
-                          borderColor: borderColor,
-                          child: Text(
-                            detailText(
-                              'A complaint has been submitted by a citizen regarding this issue. The Ward Officer is requested to review the complaint, inspect the situation and take the necessary action.',
                             ),
-                            style: TextStyle(
-                              color: mutedColor,
-                              fontSize: 12,
-                              height: 1.7,
+
+                            const SizedBox(height: 23),
+
+                            SectionHeading(
+                              title: 'Report Description',
+                              icon: Icons.description_outlined,
+                              textColor: textColor,
                             ),
-                          ),
-                        ),
 
-                        const SizedBox(height: 23),
+                            const SizedBox(height: 12),
 
-                        // PHOTO
-                        SectionHeading(
-                          title: 'Attached Photo',
-                          icon: Icons.photo_camera_outlined,
-                          textColor: textColor,
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        Container(
-                          width: double.infinity,
-                          height: 170,
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? colors.surfaceContainerHighest
-                                : const Color(0xFFE9EFEA),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.image_outlined,
-                                color: detailGreen,
-                                size: 43,
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                detailText('No complaint photo connected'),
+                            InfoCard(
+                              cardColor: cardColor,
+                              borderColor: borderColor,
+                              child: Text(
+                                report.description.isNotEmpty
+                                    ? report.description
+                                    : 'No description provided.',
                                 style: TextStyle(
                                   color: mutedColor,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                  height: 1.7,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                detailText('Photo preview will appear here'),
-                                style: TextStyle(
-                                  color: mutedColor,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
 
-                        const SizedBox(height: 23),
+                            const SizedBox(height: 23),
 
-                        // LOCATION
-                        SectionHeading(
-                          title: 'Complaint Location',
-                          icon: Icons.location_on_outlined,
-                          textColor: textColor,
-                        ),
+                            SectionHeading(
+                              title: 'Attached Photo',
+                              icon: Icons.photo_camera_outlined,
+                              textColor: textColor,
+                            ),
 
-                        const SizedBox(height: 12),
+                            const SizedBox(height: 12),
 
-                        InfoCard(
-                          cardColor: cardColor,
-                          borderColor: borderColor,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                            buildPhoto(
+                              report,
+                              mutedColor,
+                              borderColor,
+                              isDark,
+                              colors,
+                            ),
+
+                            const SizedBox(height: 23),
+
+                            SectionHeading(
+                              title: 'Report Location',
+                              icon: Icons.location_on_outlined,
+                              textColor: textColor,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            InfoCard(
+                              cardColor: cardColor,
+                              borderColor: borderColor,
+                              child: Row(
                                 children: [
                                   const Icon(
                                     Icons.location_on_rounded,
@@ -437,7 +553,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      detailText(widget.location),
+                                      report.location,
                                       style: TextStyle(
                                         color: textColor,
                                         fontSize: 13,
@@ -447,190 +563,195 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 13),
-                              Container(
-                                height: 135,
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? colors.surfaceContainerHighest
-                                      : const Color(0xFFE8EFE8),
-                                  borderRadius: BorderRadius.circular(14),
+                            ),
+
+                            const SizedBox(height: 23),
+
+                            SectionHeading(
+                              title: 'Update Report Status',
+                              icon: Icons.autorenew_rounded,
+                              textColor: textColor,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(17),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Column(
+                                crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    detailText('Current status'),
+                                    style: TextStyle(
+                                      color: mutedColor,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding:
+                                    const EdgeInsets.symmetric(
+                                      horizontal: 13,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? statusColor.withValues(
+                                        alpha: 0.15,
+                                      )
+                                          : statusLight,
+                                      borderRadius:
+                                      BorderRadius.circular(13),
+                                      border: Border.all(
+                                        color: statusColor.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                      ),
+                                    ),
+                                    child: DropdownButtonHideUnderline(
+                                      child: DropdownButton<String>(
+                                        value: currentStatus,
+                                        isExpanded: true,
+                                        dropdownColor: cardColor,
+                                        icon: Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          color: statusColor,
+                                        ),
+                                        style: TextStyle(
+                                          color: statusColor,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        items: statusOptions.map((status) {
+                                          return DropdownMenuItem<String>(
+                                            value: status,
+                                            child: Text(
+                                              detailText(status),
+                                            ),
+                                          );
+                                        }).toList(),
+                                        onChanged: (value) {
+                                          if (value != null) {
+                                            setState(() {
+                                              currentStatus = value;
+                                            });
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 23),
+
+                            SectionHeading(
+                              title: 'Officer Remarks',
+                              icon: Icons.edit_note_rounded,
+                              textColor: textColor,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            Container(
+                              padding: const EdgeInsets.all(15),
+                              decoration: BoxDecoration(
+                                color: cardColor,
+                                borderRadius: BorderRadius.circular(17),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: TextField(
+                                controller: remarksController,
+                                maxLines: 4,
+                                style: TextStyle(color: textColor),
+                                decoration: InputDecoration(
+                                  hintText: detailText(
+                                    'Write your inspection notes or remarks...',
+                                  ),
+                                  hintStyle: TextStyle(
+                                    color: mutedColor,
+                                    fontSize: 12,
+                                  ),
+                                  border: InputBorder.none,
                                 ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                              ),
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: resetChanges,
+                                icon: const Icon(
+                                  Icons.refresh,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  detailText('Reset Status'),
+                                ),
+                              ),
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            SizedBox(
+                              width: double.infinity,
+                              height: 54,
+                              child: ElevatedButton(
+                                onPressed: isSaving ? null : saveChanges,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: detailGreen,
+                                  foregroundColor: Colors.white,
+                                  disabledBackgroundColor:
+                                  detailGreen.withValues(alpha: 0.5),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                    BorderRadius.circular(16),
+                                  ),
+                                ),
+                                child: isSaving
+                                    ? const SizedBox(
+                                  height: 22,
+                                  width: 22,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                                    : Row(
+                                  mainAxisAlignment:
+                                  MainAxisAlignment.center,
                                   children: [
                                     const Icon(
-                                      Icons.map_outlined,
-                                      color: detailGreen,
-                                      size: 35,
+                                      Icons.save_rounded,
+                                      size: 19,
                                     ),
-                                    const SizedBox(height: 7),
+                                    const SizedBox(width: 9),
                                     Text(
-                                      detailText(
-                                        'Map location will appear here',
-                                      ),
-                                      style: TextStyle(
-                                        color: mutedColor,
-                                        fontSize: 11,
+                                      detailText('Save Changes'),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 23),
-
-                        // STATUS UPDATE
-                        SectionHeading(
-                          title: 'Update Complaint Status',
-                          icon: Icons.autorenew_rounded,
-                          textColor: textColor,
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(17),
-                          decoration: BoxDecoration(
-                            color: cardColor,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                detailText('Current status'),
-                                style: TextStyle(
-                                  color: mutedColor,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 13,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? statusColor.withValues(alpha: 0.15)
-                                      : statusLight,
-                                  borderRadius: BorderRadius.circular(13),
-                                  border: Border.all(
-                                    color: statusColor.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: currentStatus,
-                                    isExpanded: true,
-                                    dropdownColor: cardColor,
-                                    icon: Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      color: statusColor,
-                                    ),
-                                    style: TextStyle(
-                                      color: statusColor,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    items: statusOptions.map((status) {
-                                      return DropdownMenuItem<String>(
-                                        value: status,
-                                        child: Text(detailText(status)),
-                                      );
-                                    }).toList(),
-                                    onChanged: (value) {
-                                      if (value != null) {
-                                        setState(() {
-                                          currentStatus = value;
-                                        });
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 23),
-
-                        // OFFICER REMARKS
-                        SectionHeading(
-                          title: 'Officer Remarks',
-                          icon: Icons.edit_note_rounded,
-                          textColor: textColor,
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        Container(
-                          padding: const EdgeInsets.all(15),
-                          decoration: BoxDecoration(
-                            color: cardColor,
-                            borderRadius: BorderRadius.circular(17),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: TextField(
-                            controller: remarksController,
-                            maxLines: 4,
-                            style: TextStyle(color: textColor),
-                            decoration: InputDecoration(
-                              hintText: detailText(
-                                'Write your inspection notes or remarks...',
-                              ),
-                              hintStyle: TextStyle(
-                                color: mutedColor,
-                                fontSize: 12,
-                              ),
-                              border: InputBorder.none,
                             ),
-                          ),
+                          ],
                         ),
-
-                        const SizedBox(height: 25),
-
-                        // SAVE BUTTON
-                        SizedBox(
-                          width: double.infinity,
-                          height: 54,
-                          child: ElevatedButton(
-                            onPressed: saveChanges,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: detailGreen,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.save_rounded, size: 19),
-                                const SizedBox(width: 9),
-                                Text(
-                                  detailText('Save Changes'),
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 15),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -641,8 +762,6 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
     );
   }
 }
-
-// SECTION HEADING
 
 class SectionHeading extends StatelessWidget {
   final String title;
@@ -674,8 +793,6 @@ class SectionHeading extends StatelessWidget {
     );
   }
 }
-
-// INFORMATION CARD
 
 class InfoCard extends StatelessWidget {
   final Widget child;

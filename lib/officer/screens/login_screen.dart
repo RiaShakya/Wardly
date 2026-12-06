@@ -1,7 +1,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'package:wardly_app/shared/services/api_service.dart';
 
 import '../services/app_settings.dart';
 import 'dashboard_screen.dart';
@@ -54,6 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // OFFICER LOGIN USING FIREBASE AUTH + SQL SERVER
   Future<void> _login() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
@@ -71,6 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
+      // STEP 1: Authenticate using Firebase
       final credential = await FirebaseAuth.instance
           .signInWithEmailAndPassword(
         email: email,
@@ -83,24 +86,39 @@ class _LoginScreenState extends State<LoginScreen> {
         throw Exception('account');
       }
 
-      final officerDocument = await FirebaseFirestore.instance
-          .collection('officers')
-          .doc(user.uid)
-          .get();
+      // STEP 2: Retrieve officer profile from SQL Server
+      final response = await ApiService.getMyProfile();
 
-      if (!officerDocument.exists) {
-        await FirebaseAuth.instance.signOut();
+      final officerData = response['user'];
+
+      if (officerData == null) {
         throw Exception('no_officer');
       }
 
-      final officerData = officerDocument.data();
+      // STEP 3: Verify officer role
+      final role = (officerData['Role'] ??
+          officerData['role'] ??
+          '')
+          .toString()
+          .toLowerCase();
 
-      if (officerData == null ||
-          officerData['approved'] != true) {
-        await FirebaseAuth.instance.signOut();
+      if (role != 'officer') {
+        throw Exception('not_officer');
+      }
+
+      // STEP 4: Verify administrator approval
+      final approvedValue = officerData['Approved'] ??
+          officerData['approved'];
+
+      final isApproved = approvedValue == true ||
+          approvedValue == 1 ||
+          approvedValue.toString().toLowerCase() == 'true';
+
+      if (!isApproved) {
         throw Exception('not_approved');
       }
 
+      // STEP 5: Open officer dashboard
       if (!mounted) return;
 
       Navigator.pushReplacement(
@@ -109,13 +127,15 @@ class _LoginScreenState extends State<LoginScreen> {
           builder: (context) => const DashboardScreen(),
         ),
       );
+
     } on FirebaseAuthException catch (e) {
       String english = 'Login failed. Please try again.';
       String nepali = 'लगइन असफल भयो। कृपया फेरि प्रयास गर्नुहोस्।';
 
       if (e.code == 'user-not-found' ||
           e.code == 'invalid-credential' ||
-          e.code == 'wrong-password') {
+          e.code == 'wrong-password' ||
+          e.code == 'invalid-login-credentials') {
         english = 'Invalid email or password.';
         nepali = 'इमेल वा पासवर्ड गलत छ।';
       } else if (e.code == 'invalid-email') {
@@ -130,10 +150,13 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       _showMessage(english, nepali);
-    } catch (e) {
-      final error = e.toString();
 
-      if (error.contains('no_officer')) {
+    } catch (e) {
+      final error = e.toString().toLowerCase();
+
+      if (error.contains('no_officer') ||
+          error.contains('profile not found') ||
+          error.contains('register your profile')) {
         _showMessage(
           'No officer registration was found for this account.',
           'यस खाताका लागि वडा अधिकारीको दर्ता फेला परेन।',
@@ -143,12 +166,21 @@ class _LoginScreenState extends State<LoginScreen> {
           'Your account is waiting for administrator approval.',
           'तपाईंको खाता प्रशासकको स्वीकृतिको प्रतीक्षामा छ।',
         );
+      } else if (error.contains('not_officer')) {
+        _showMessage(
+          'This account is not registered as an officer.',
+          'यो खाता वडा अधिकारीको रूपमा दर्ता गरिएको छैन।',
+        );
       } else {
         _showMessage(
-          'Unable to identify your account. Please try again.',
-          'तपाईंको खाता पहिचान गर्न सकिएन। कृपया फेरि प्रयास गर्नुहोस्।',
+          'Unable to verify your officer account. Please try again.',
+          'तपाईंको वडा अधिकारी खाता प्रमाणित गर्न सकिएन। कृपया फेरि प्रयास गर्नुहोस्।',
         );
       }
+
+      // Sign out if verification fails
+      await FirebaseAuth.instance.signOut();
+
     } finally {
       if (mounted) {
         setState(() {
@@ -158,6 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // FORGOT PASSWORD
   Future<void> _forgotPassword() async {
     final email = _emailController.text.trim();
 

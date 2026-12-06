@@ -1,5 +1,6 @@
 
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -24,26 +25,291 @@ class ApiService {
     return token;
   }
 
-  // Test the backend authentication endpoint.
-  static Future<Map<String, dynamic>> checkAuthentication() async {
+  // Common headers for protected API requests.
+  static Future<Map<String, String>> _headers() async {
     final token = await _getToken();
 
+    return {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  // ----------------------------------------------------
+  // LOCATIONS
+  // ----------------------------------------------------
+
+  // Retrieve municipalities and their wards.
+  static Future<List<dynamic>> getMunicipalities() async {
     final response = await http.get(
-      Uri.parse('$baseUrl/api/me'),
+      Uri.parse('$baseUrl/api/locations/municipalities'),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
       },
     );
 
     final data = jsonDecode(response.body);
 
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['municipalities'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to load municipalities.',
+    );
+  }
+
+  // ----------------------------------------------------
+  // CITIZEN PROFILE
+  // ----------------------------------------------------
+
+  // Register Citizen profile in SQL Server.
+  static Future<Map<String, dynamic>> registerProfile({
+    required String fullName,
+    required String phone,
+    required String municipality,
+    required String wardNumber,
+    String? address,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/register-profile'),
+      headers: headers,
+      body: jsonEncode({
+        'fullName': fullName,
+        'phone': phone,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+        'address': address ??
+            '$municipality, Ward No. $wardNumber',
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 ||
+        response.statusCode == 201) {
+      return Map<String, dynamic>.from(data);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to save your profile.',
+    );
+  }
+
+  // Retrieve the currently logged-in user's SQL profile.
+  static Future<Map<String, dynamic>> getMyProfile() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/users/me'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
     if (response.statusCode == 200) {
-      return data as Map<String, dynamic>;
+      return Map<String, dynamic>.from(data);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve your profile.',
+    );
+  }
+
+  // Update the currently logged-in user's SQL profile.
+  static Future<Map<String, dynamic>> updateMyProfile({
+    String? fullName,
+    String? phone,
+    String? municipality,
+    String? wardNumber,
+    String? address,
+  }) async {
+    final headers = await _headers();
+
+    final Map<String, dynamic> body = {};
+
+    if (fullName != null) body['fullName'] = fullName;
+    if (phone != null) body['phone'] = phone;
+    if (municipality != null) body['municipality'] = municipality;
+    if (wardNumber != null) body['wardNumber'] = wardNumber;
+    if (address != null) body['address'] = address;
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/users/me'),
+      headers: headers,
+      body: jsonEncode(body),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(data);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update your profile.',
+    );
+  }
+
+  // ----------------------------------------------------
+  // AUTHENTICATION
+  // ----------------------------------------------------
+
+  // Test backend authentication.
+  static Future<Map<String, dynamic>> checkAuthentication() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/me'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(data);
     }
 
     throw Exception(
       data['message'] ?? 'Backend authentication failed.',
+    );
+  }
+
+  // ----------------------------------------------------
+  // CITIZEN REPORTS
+  // ----------------------------------------------------
+
+  // Submit a new report to SQL Server through the backend.
+  static Future<Map<String, dynamic>> createReport({
+    required String title,
+    required String category,
+    required String description,
+    required String location,
+    required String municipality,
+    required String wardNumber,
+    String? imageUrl,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/reports'),
+      headers: headers,
+      body: jsonEncode({
+        'title': title,
+        'category': category,
+        'description': description,
+        'location': location,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+        'imageUrl': imageUrl,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 ||
+        response.statusCode == 201) {
+      return Map<String, dynamic>.from(data);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to submit your report.',
+    );
+  }
+
+  // Retrieve reports belonging to the currently logged-in citizen.
+  static Future<List<dynamic>> getMyReports() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/reports/my'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['reports'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve your reports.',
+    );
+  }
+
+  // ----------------------------------------------------
+  // OFFICER REPORTS
+  // ----------------------------------------------------
+
+  // Retrieve reports belonging to the logged-in Officer's ward.
+  static Future<List<dynamic>> getOfficerReports() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/reports/officer'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['reports'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve ward reports.',
+    );
+  }
+
+  // Retrieve the details of one report.
+  static Future<Map<String, dynamic>> getReportDetails(
+      int reportId,
+      ) async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/reports/$reportId'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['report']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve report details.',
+    );
+  }
+
+  // Update report status and Officer remarks.
+  static Future<Map<String, dynamic>> updateReportStatus({
+    required int reportId,
+    required String status,
+    String? officerRemarks,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/reports/$reportId/status'),
+      headers: headers,
+      body: jsonEncode({
+        'status': status,
+        'officerRemarks': officerRemarks,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['report']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update the report.',
     );
   }
 }

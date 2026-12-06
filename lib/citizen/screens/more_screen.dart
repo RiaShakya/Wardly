@@ -109,7 +109,7 @@ class MoreScreen extends StatelessWidget {
             title: 'Notifications',
             subtitle: 'View your latest updates',
             onTap: () {
-              _open(context, const NotificationsScreen());
+              _open(context, const CitizenNotificationsScreen());
             },
           ),
 

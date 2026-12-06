@@ -1,6 +1,4 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class UserModel {
   final String uid;
   final String name;
@@ -22,7 +20,7 @@ class UserModel {
     this.createdAt,
   });
 
-  // Display-friendly ward information for the ProfileScreen.
+  // Display-friendly ward information.
   String get ward {
     if (municipality.isEmpty || wardNumber.isEmpty) {
       return 'Not provided';
@@ -31,31 +29,35 @@ class UserModel {
     return 'Ward No. $wardNumber, $municipality';
   }
 
-  Map<String, dynamic> toMap() {
-    return {
-      'name': name,
-      'email': email,
-      'phone': phone,
-      'role': role,
-      'municipality': municipality,
-      'wardNumber': wardNumber,
-      'createdAt': FieldValue.serverTimestamp(),
-    };
-  }
-
+  // Convert SQL Server API response into UserModel.
   factory UserModel.fromMap(
       String uid,
       Map<String, dynamic> map,
       ) {
+    final createdAtValue = map['CreatedAt'] ?? map['createdAt'];
+
+    DateTime? parsedCreatedAt;
+
+    if (createdAtValue is DateTime) {
+      parsedCreatedAt = createdAtValue;
+    } else if (createdAtValue is String) {
+      parsedCreatedAt = DateTime.tryParse(createdAtValue);
+    }
+
     return UserModel(
-      uid: uid,
-      name: map['name'] ?? '',
-      email: map['email'] ?? '',
-      phone: map['phone'] ?? '',
-      role: map['role'] ?? 'citizen',
-      municipality: map['municipality'] ?? '',
-      wardNumber: map['wardNumber']?.toString() ?? '',
-      createdAt: (map['createdAt'] as Timestamp?)?.toDate(),
+      uid: (map['FirebaseUID'] ?? map['uid'] ?? uid).toString(),
+      name: (map['FullName'] ?? map['fullName'] ?? map['name'] ?? '')
+          .toString(),
+      email: (map['Email'] ?? map['email'] ?? '').toString(),
+      phone: (map['Phone'] ?? map['phone'] ?? '').toString(),
+      role: (map['Role'] ?? map['role'] ?? 'citizen')
+          .toString()
+          .toLowerCase(),
+      municipality:
+      (map['Municipality'] ?? map['municipality'] ?? '').toString(),
+      wardNumber:
+      (map['WardNumber'] ?? map['wardNumber'] ?? '').toString(),
+      createdAt: parsedCreatedAt,
     );
   }
 }

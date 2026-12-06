@@ -1,15 +1,11 @@
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/user_model.dart';
-import 'package:flutter/foundation.dart';
 import 'api_service.dart';
-import 'package:flutter/foundation.dart';
 
 class AuthService {
   final FirebaseAuth auth = FirebaseAuth.instance;
-  final FirebaseFirestore db = FirebaseFirestore.instance;
 
   User? get currentUser => auth.currentUser;
 
@@ -22,35 +18,42 @@ class AuthService {
     required String wardNumber,
     required String password,
   }) async {
-    final credential = await auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
+    User? user = auth.currentUser;
 
-    final user = credential.user!;
+    // If a previous registration created the Firebase account
+    // but the API request failed, allow the same signed-in user
+    // to retry saving their SQL profile.
+    if (user == null ||
+        user.email?.toLowerCase() != email.trim().toLowerCase()) {
+      final credential = await auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+
+      user = credential.user;
+    }
+
+    if (user == null) {
+      throw Exception('Unable to create your account. Please try again.');
+    }
 
     await user.updateDisplayName(name.trim());
 
-    final userModel = UserModel(
-      uid: user.uid,
-      name: name.trim(),
-      email: email.trim(),
+    // Get a fresh Firebase ID token.
+    await user.getIdToken(true);
+
+    // Save the Citizen profile through Node.js into SQL Server.
+    await ApiService.registerProfile(
+      fullName: name.trim(),
       phone: phone.trim(),
-      role: 'citizen',
       municipality: municipality.trim(),
       wardNumber: wardNumber.trim(),
+      address:
+      '${municipality.trim()}, Ward No. ${wardNumber.trim()}',
     );
-
-    final userData = userModel.toMap();
-
-    userData['address'] =
-    '${municipality.trim()}, Ward No. ${wardNumber.trim()}';
-
-    await db.collection('users').doc(user.uid).set(userData);
   }
 
-
-  // LOGIN CITIZEN
+  // LOGIN
   Future<void> login(String email, String password) async {
     final cleanEmail = email.trim();
 
@@ -68,19 +71,16 @@ class AuthService {
         throw Exception('Login failed. Please try again.');
       }
 
-      // Test connection with the Node.js backend.
-      final result = await ApiService.checkAuthentication();
+      // Verify that the user also has a profile in SQL Server.
+      final result = await ApiService.getMyProfile();
 
-      debugPrint('BACKEND RESPONSE: $result');
-
-
+      print('USER PROFILE: $result');
     } on FirebaseAuthException {
       rethrow;
     } catch (e) {
       rethrow;
     }
   }
-
 
   // RESET PASSWORD
   Future<void> resetPassword(String email) async {
@@ -94,17 +94,33 @@ class AuthService {
     await auth.signOut();
   }
 
-  // GET LIVE USER PROFILE
-  Stream<UserModel?> userStream(String uid) {
-    return db.collection('users').doc(uid).snapshots().map(
-          (document) {
-        if (!document.exists) return null;
+  // GET USER PROFILE FROM SQL SERVER
+  Future<UserModel?> getUserProfile(String uid) async {
+    final user = auth.currentUser;
 
-        return UserModel.fromMap(
-          document.id,
-          document.data()!,
-        );
-      },
+    if (user == null || user.uid != uid) {
+      return null;
+    }
+
+    final response = await ApiService.getMyProfile();
+
+    final userData = response['user'];
+
+    if (userData == null) {
+      return null;
+    }
+
+    return UserModel.fromMap(
+      uid,
+      Map<String, dynamic>.from(userData),
+    );
+  }
+
+  // COMPATIBILITY METHOD FOR EXISTING StreamBuilder SCREENS.
+  // This emits the profile once; it is not a live SQL change stream.
+  Stream<UserModel?> userStream(String uid) {
+    return Stream<UserModel?>.fromFuture(
+      getUserProfile(uid),
     );
   }
 
@@ -113,7 +129,7 @@ class AuthService {
     if (error is FirebaseAuthException) {
       switch (error.code) {
         case 'email-already-in-use':
-          return 'This email is already registered.';
+          return 'This email is already registered. Please sign in.';
 
         case 'invalid-email':
           return 'Please enter a valid email address.';
@@ -140,7 +156,8 @@ class AuthService {
           return 'Email and password login is not enabled in Firebase.';
 
         default:
-          return 'Login failed (${error.code}): ${error.message ?? 'Please try again.'}';
+          return 'Login failed (${error.code}): '
+              '${error.message ?? 'Please try again.'}';
       }
     }
 

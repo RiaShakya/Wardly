@@ -1,344 +1,404 @@
 
-const express = require("express");
+const express = require('express');
+const { connectDB, sql } = require('../config/db');
+const verifyToken = require('../middleware/authMiddleware');
+
 const router = express.Router();
 
-const { db, admin } = require("../config/firebase");
-const verifyToken = require("../middleware/authMiddleware");
-
-const VALID_STATUSES = [
-  "Pending",
-  "In Progress",
-  "Resolved",
-  "Rejected",
-];
-
-// All routes below require Firebase authentication.
-router.use(verifyToken);
-
-// --------------------------------------------------
-// HELPER: CHECK ADMIN
-// --------------------------------------------------
-
-function isAdmin(req) {
-  return req.user.admin === true;
-}
-
-// --------------------------------------------------
-// HELPER: GET APPROVED OFFICER
-// --------------------------------------------------
-
+// Check that the logged-in user is an approved Officer.
 async function getApprovedOfficer(uid) {
-  const officerDoc = await db.collection("officers").doc(uid).get();
+  const pool = await connectDB();
 
-  if (!officerDoc.exists) {
+  const result = await pool.request()
+    .input('uid', sql.NVarChar(128), uid)
+    .query(`
+      SELECT FirebaseUID, Role, Municipality, WardNumber, Approved
+      FROM Users
+      WHERE FirebaseUID = @uid
+    `);
+
+  if (result.recordset.length === 0) {
     return null;
   }
 
-  const officer = officerDoc.data();
+  const officer = result.recordset[0];
 
-  if (officer.approved !== true) {
+  if (
+    String(officer.Role).toLowerCase() !== 'officer' ||
+    officer.Approved !== true
+  ) {
     return null;
   }
 
   return officer;
 }
 
+// Check that a report belongs to the Officer's municipality and ward.
+function isReportInOfficerWard(report, officer) {
+  return (
+    String(report.Municipality).toLowerCase() ===
+      String(officer.Municipality).toLowerCase() &&
+    String(report.WardNumber) === String(officer.WardNumber)
+  );
+}
+
 // --------------------------------------------------
-// 1. CITIZEN: SUBMIT A COMPLAINT
+// CITIZEN: SUBMIT A REPORT
 // POST /api/reports
 // --------------------------------------------------
 
-router.post("/", async (req, res) => {
+router.post('/', verifyToken, async (req, res) => {
   try {
-    const uid = req.user.uid;
-
-    // Verify that the authenticated user is a citizen.
-    const userDoc = await db.collection("users").doc(uid).get();
-
-    if (!userDoc.exists || userDoc.data().role !== "citizen") {
-      return res.status(403).json({
-        success: false,
-        message: "Only citizens can submit complaints",
-      });
-    }
-
     const {
       title,
       category,
       description,
       location,
-      municipalityId,
       municipality,
       wardNumber,
       imageUrl,
     } = req.body;
 
-    // Validate required fields.
     if (
       !title ||
       !category ||
-      !description ||
       !location ||
-      !municipalityId ||
       !municipality ||
       !wardNumber
     ) {
       return res.status(400).json({
         success: false,
-        message: "All complaint and incident-location fields are required",
+        message: 'Please provide all required report details.',
       });
     }
 
-    const reportRef = db.collection("reports").doc();
+    const pool = await connectDB();
 
-    const reportData = {
-      citizenId: uid,
-      title: String(title).trim(),
-      category: String(category).trim(),
-      description: String(description).trim(),
-      location: String(location).trim(),
+    const userResult = await pool.request()
+      .input('uid', sql.NVarChar(128), req.user.uid)
+      .query(`
+        SELECT FirebaseUID, Role, Municipality, WardNumber
+        FROM Users
+        WHERE FirebaseUID = @uid
+      `);
 
-      // Actual incident location, not citizen home location.
-      municipalityId: String(municipalityId).trim(),
-      municipality: String(municipality).trim(),
-      wardNumber: String(wardNumber).trim(),
+    if (userResult.recordset.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Citizen profile was not found.',
+      });
+    }
 
-      status: "Pending",
-      imageUrl: imageUrl || null,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    };
+    const user = userResult.recordset[0];
 
-    await reportRef.set(reportData);
+    if (String(user.Role).toLowerCase() !== 'citizen') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only citizens can submit reports.',
+      });
+    }
+
+    if (
+      String(user.Municipality).toLowerCase() !==
+        municipality.trim().toLowerCase() ||
+      String(user.WardNumber) !== String(wardNumber)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only submit reports for your registered ward.',
+      });
+    }
+
+    const result = await pool.request()
+      .input('citizenId', sql.NVarChar(128), req.user.uid)
+      .input('title', sql.NVarChar(200), title.trim())
+      .input('category', sql.NVarChar(100), category.trim())
+      .input('description', sql.NVarChar(sql.MAX), description || '')
+      .input('location', sql.NVarChar(sql.MAX), location.trim())
+      .input('municipality', sql.NVarChar(150), municipality.trim())
+      .input('wardNumber', sql.NVarChar(30), String(wardNumber))
+      .input('imageUrl', sql.NVarChar(sql.MAX), imageUrl || null)
+      .query(`
+        INSERT INTO Reports (
+          CitizenID, Title, Category, Description, Location,
+          ImageURL, Municipality, WardNumber, Status
+        )
+        OUTPUT INSERTED.*
+        VALUES (
+          @citizenId, @title, @category, @description, @location,
+          @imageUrl, @municipality, @wardNumber, 'Pending'
+        )
+      `);
 
     return res.status(201).json({
       success: true,
-      message: "Complaint submitted successfully",
-      reportId: reportRef.id,
-      report: reportData,
+      message: 'Report submitted successfully.',
+      report: result.recordset[0],
     });
   } catch (error) {
-    console.error("Submit report error:", error);
+    console.error('Create report error:', error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to submit complaint",
+      message: 'Unable to submit your report.',
     });
   }
 });
 
 // --------------------------------------------------
-// 2. CITIZEN: VIEW OWN COMPLAINTS
+// CITIZEN: GET THEIR OWN REPORTS
 // GET /api/reports/my
 // --------------------------------------------------
 
-router.get("/my", async (req, res) => {
+router.get('/my', verifyToken, async (req, res) => {
   try {
-    const uid = req.user.uid;
+    const pool = await connectDB();
 
-    const snapshot = await db
-      .collection("reports")
-      .where("citizenId", "==", uid)
-      .get();
-
-    const reports = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-
-    reports.sort((a, b) => {
-      const dateA = a.createdAt?.toMillis?.() || 0;
-      const dateB = b.createdAt?.toMillis?.() || 0;
-      return dateB - dateA;
-    });
+    const result = await pool.request()
+      .input('citizenId', sql.NVarChar(128), req.user.uid)
+      .query(`
+        SELECT *
+        FROM Reports
+        WHERE CitizenID = @citizenId
+        ORDER BY CreatedAt DESC
+      `);
 
     return res.json({
       success: true,
-      count: reports.length,
-      reports,
+      reports: result.recordset,
     });
   } catch (error) {
-    console.error("My reports error:", error);
+    console.error('Get citizen reports error:', error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to retrieve your complaints",
+      message: 'Unable to retrieve your reports.',
     });
   }
 });
 
 // --------------------------------------------------
-// 3. OFFICER: VIEW COMPLAINTS IN ASSIGNED WARD
-// GET /api/reports/officer/ward
+// OFFICER: GET REPORTS FOR THEIR OWN WARD
+// GET /api/reports/officer
 // --------------------------------------------------
 
-router.get("/officer/ward", async (req, res) => {
+router.get('/officer', verifyToken, async (req, res) => {
   try {
-    const uid = req.user.uid;
-
-    const officer = await getApprovedOfficer(uid);
+    const officer = await getApprovedOfficer(req.user.uid);
 
     if (!officer) {
       return res.status(403).json({
         success: false,
-        message: "Approved officer access is required",
+        message: 'An approved Officer account is required.',
       });
     }
 
-    if (!officer.municipality || !officer.wardNumber) {
-      return res.status(400).json({
-        success: false,
-        message: "Officer municipality or ward is missing",
-      });
-    }
+    const pool = await connectDB();
 
-    const snapshot = await db
-      .collection("reports")
-      .where("municipality", "==", officer.municipality)
-      .where("wardNumber", "==", officer.wardNumber)
-      .get();
-
-    const reports = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-
-    reports.sort((a, b) => {
-      const dateA = a.createdAt?.toMillis?.() || 0;
-      const dateB = b.createdAt?.toMillis?.() || 0;
-      return dateB - dateA;
-    });
+    const result = await pool.request()
+      .input('municipality', sql.NVarChar(150), officer.Municipality)
+      .input('wardNumber', sql.NVarChar(30), String(officer.WardNumber))
+      .query(`
+        SELECT *
+        FROM Reports
+        WHERE Municipality = @municipality
+          AND WardNumber = @wardNumber
+        ORDER BY CreatedAt DESC
+      `);
 
     return res.json({
       success: true,
-      municipality: officer.municipality,
-      wardNumber: officer.wardNumber,
-      count: reports.length,
-      reports,
+      reports: result.recordset,
     });
   } catch (error) {
-    console.error("Officer reports error:", error);
+    console.error('Get Officer reports error:', error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to retrieve ward complaints",
+      message: 'Unable to retrieve ward reports.',
     });
   }
 });
 
 // --------------------------------------------------
-// 4. ADMIN: VIEW ALL COMPLAINTS
-// GET /api/reports/admin/all
+// OFFICER: GET ONE REPORT
+// GET /api/reports/:id
 // --------------------------------------------------
 
-router.get("/admin/all", async (req, res) => {
+router.get('/:id', verifyToken, async (req, res) => {
   try {
-    if (!isAdmin(req)) {
+    const officer = await getApprovedOfficer(req.user.uid);
+
+    if (!officer) {
       return res.status(403).json({
         success: false,
-        message: "Admin access is required",
+        message: 'An approved Officer account is required.',
       });
     }
 
-    const snapshot = await db.collection("reports").get();
+    const reportId = Number(req.params.id);
 
-    const reports = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
+    if (!Number.isInteger(reportId) || reportId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid report ID.',
+      });
+    }
 
-    reports.sort((a, b) => {
-      const dateA = a.createdAt?.toMillis?.() || 0;
-      const dateB = b.createdAt?.toMillis?.() || 0;
-      return dateB - dateA;
-    });
+    const pool = await connectDB();
+
+    const result = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT *
+        FROM Reports
+        WHERE ReportID = @reportId
+      `);
+
+    if (result.recordset.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Report not found.',
+      });
+    }
+
+    const report = result.recordset[0];
+
+    if (!isReportInOfficerWard(report, officer)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot access reports outside your ward.',
+      });
+    }
 
     return res.json({
       success: true,
-      count: reports.length,
-      reports,
+      report,
     });
   } catch (error) {
-    console.error("Admin reports error:", error);
+    console.error('Get report details error:', error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to retrieve all complaints",
+      message: 'Unable to retrieve report details.',
     });
   }
 });
 
 // --------------------------------------------------
-// 5. ADMIN / APPROVED OFFICER: UPDATE REPORT STATUS
-// PATCH /api/reports/:reportId/status
+// OFFICER: UPDATE REPORT STATUS AND REMARKS
+// PUT /api/reports/:id/status
 // --------------------------------------------------
 
-router.patch("/:reportId/status", async (req, res) => {
+router.put('/:id/status', verifyToken, async (req, res) => {
   try {
-    const uid = req.user.uid;
-    const { reportId } = req.params;
-    const { status } = req.body;
+    const officer = await getApprovedOfficer(req.user.uid);
 
-    if (!VALID_STATUSES.includes(status)) {
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'An approved Officer account is required.',
+      });
+    }
+
+    const reportId = Number(req.params.id);
+    const { status, officerRemarks } = req.body;
+
+    if (!Number.isInteger(reportId) || reportId <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Invalid complaint status",
+        message: 'Invalid report ID.',
       });
     }
 
-    const reportRef = db.collection("reports").doc(reportId);
-    const reportDoc = await reportRef.get();
+    const allowedStatuses = ['Pending', 'In Progress', 'Resolved'];
 
-    if (!reportDoc.exists) {
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid report status.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    const reportResult = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT *
+        FROM Reports
+        WHERE ReportID = @reportId
+      `);
+
+    if (reportResult.recordset.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "Complaint not found",
+        message: 'Report not found.',
       });
     }
 
-    const report = reportDoc.data();
+    const report = reportResult.recordset[0];
 
-    // Admin can update any report.
-    if (!isAdmin(req)) {
-      const officer = await getApprovedOfficer(uid);
+    if (!isReportInOfficerWard(report, officer)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot update reports outside your ward.',
+      });
+    }
 
-      if (!officer) {
-        return res.status(403).json({
+    // A report can only be resolved after its assigned Worker
+    // has completed the related task.
+    if (status === 'Resolved') {
+      const taskResult = await pool.request()
+        .input('reportId', sql.BigInt, reportId)
+        .query(`
+          SELECT TOP 1 TaskID
+          FROM WorkerTasks
+          WHERE ReportID = @reportId
+            AND LOWER(Status) IN ('completed', 'task completed')
+          ORDER BY CompletedAt DESC
+        `);
+
+      if (taskResult.recordset.length === 0) {
+        return res.status(400).json({
           success: false,
-          message: "Only admins or approved officers can update status",
-        });
-      }
-
-      // Check the report's actual incident municipality and ward.
-      if (
-        !report.municipality ||
-        !report.wardNumber ||
-        report.municipality !== officer.municipality ||
-        report.wardNumber !== officer.wardNumber
-      ) {
-        return res.status(403).json({
-          success: false,
-          message: "You cannot update complaints outside your assigned ward",
+          message:
+            'This report cannot be resolved until its Worker task is completed.',
         });
       }
     }
 
-    await reportRef.update({
-      status,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    const updateResult = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .input('officerId', sql.NVarChar(128), req.user.uid)
+      .input('status', sql.NVarChar(40), status)
+      .input(
+        'officerRemarks',
+        sql.NVarChar(sql.MAX),
+        officerRemarks ?? ''
+      )
+      .query(`
+        UPDATE Reports
+        SET
+          Status = @status,
+          OfficerRemarks = @officerRemarks,
+          AssignedOfficerID = @officerId,
+          UpdatedAt = SYSUTCDATETIME()
+        OUTPUT INSERTED.*
+        WHERE ReportID = @reportId
+      `);
 
     return res.json({
       success: true,
-      message: "Complaint status updated successfully",
-      reportId,
-      status,
+      message: 'Report updated successfully.',
+      report: updateResult.recordset[0],
     });
   } catch (error) {
-    console.error("Update report status error:", error);
+    console.error('Update report error:', error.message);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to update complaint status",
+      message: 'Unable to update the report.',
     });
   }
 });

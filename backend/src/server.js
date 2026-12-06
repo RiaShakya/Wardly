@@ -1,51 +1,61 @@
 
-const express = require("express");
-const cors = require("cors");
-require("dotenv").config();
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
 
-const { db } = require("./config/firebase");
-const verifyToken = require("./middleware/authMiddleware");
-const reportRoutes = require("./routes/reportRoutes");
+const verifyToken = require('./middleware/authMiddleware');
+const { connectDB } = require('./config/db');
+const userRoutes = require('./routes/userRoutes');
+const locationRoutes = require('./routes/locationRoutes');
+const reportRoutes = require('./routes/reportRoutes');
 
 const app = express();
 
 // Middleware
 app.use(cors());
 app.use(express.json());
-app.use("/api/reports", reportRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/locations', locationRoutes);
+app.use('/api/reports', reportRoutes);
 
 // Home route
-app.get("/", (req, res) => {
+app.get('/', (req, res) => {
   res.json({
     success: true,
-    message: "Wardly Backend API is running",
+    message: 'Wardly Backend API is running!',
   });
 });
 
-// Firebase database connection test
-app.get("/api/db-check", async (req, res) => {
+// SQL Server connection test
+app.get('/api/db-check', async (req, res) => {
   try {
-    await db.collection("users").limit(1).get();
+    const pool = await connectDB();
+
+    const result = await pool.request().query(
+      'SELECT DB_NAME() AS databaseName'
+    );
 
     res.json({
       success: true,
-      message: "Firebase Firestore connected successfully",
+      message: 'SQL Server connected successfully!',
+      database: result.recordset[0].databaseName,
     });
   } catch (error) {
-    console.error("Firestore connection error:", error.message);
+    console.error('SQL connection error:', error.message);
 
     res.status(500).json({
       success: false,
-      message: "Firebase Firestore connection failed",
+      message: 'SQL Server connection failed',
+      error: error.message,
     });
   }
 });
 
 // Protected user information route
-app.get("/api/me", verifyToken, (req, res) => {
+app.get('/api/me', verifyToken, (req, res) => {
   res.json({
     success: true,
-    message: "Authentication successful",
+    message: 'Firebase authentication successful!',
     user: {
       uid: req.user.uid,
       email: req.user.email || null,
@@ -56,6 +66,31 @@ app.get("/api/me", verifyToken, (req, res) => {
 // Start server
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, "0.0.0.0", () => {
+app.get('/api/db-check', async (req, res) => {
+  try {
+    const pool = await connectDB();
+
+    const result = await pool.request().query(
+      'SELECT DB_NAME() AS databaseName'
+    );
+
+    res.json({
+      success: true,
+      message: 'SQL Server connected successfully!',
+      database: result.recordset[0].databaseName,
+    });
+  } catch (error) {
+    console.error('SQL connection error:', error.message);
+
+    res.status(500).json({
+      success: false,
+      message: 'SQL Server connection failed',
+      error: error.message,
+    });
+  }
+});
+
+
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`Wardly backend running on port ${PORT}`);
 });

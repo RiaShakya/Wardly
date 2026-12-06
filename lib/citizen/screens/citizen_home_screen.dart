@@ -121,7 +121,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
 
               IconButton(
                 onPressed: () {
-                  openScreen(const NotificationsScreen());
+                  openScreen(const CitizenNotificationsScreen());
                 },
                 icon: const Icon(
                   Icons.notifications_none_rounded,

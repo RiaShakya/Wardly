@@ -1,5 +1,5 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 
 class MunicipalityOption {
   final String id;
@@ -12,11 +12,9 @@ class MunicipalityOption {
     required this.wards,
   });
 
-  factory MunicipalityOption.fromDocument(
-      QueryDocumentSnapshot<Map<String, dynamic>> document,
+  factory MunicipalityOption.fromMap(
+      Map<String, dynamic> data,
       ) {
-    final data = document.data();
-
     final wards = (data['wards'] as List<dynamic>? ?? [])
         .map((ward) => ward.toString())
         .toList();
@@ -33,7 +31,7 @@ class MunicipalityOption {
     });
 
     return MunicipalityOption(
-      id: document.id,
+      id: data['id'].toString(),
       name: data['name']?.toString() ?? '',
       wards: wards,
     );
@@ -41,17 +39,16 @@ class MunicipalityOption {
 }
 
 class LocationService {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
-
   Stream<List<MunicipalityOption>> getMunicipalities() {
-    return _db
-        .collection('municipalities')
-        .orderBy('name')
-        .snapshots()
-        .map((snapshot) {
-      return snapshot.docs
-          .map((document) =>
-          MunicipalityOption.fromDocument(document))
+    return Stream.fromFuture(
+      ApiService.getMunicipalities(),
+    ).map((data) {
+      return data
+          .map(
+            (item) => MunicipalityOption.fromMap(
+          Map<String, dynamic>.from(item),
+        ),
+      )
           .where((municipality) => municipality.name.isNotEmpty)
           .toList();
     });

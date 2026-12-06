@@ -26,6 +26,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   final TextEditingController _searchController =
   TextEditingController();
 
+  late Future<List<ReportModel>> reportsFuture;
+
   String selectedFilter = 'All';
 
   final List<String> filters = [
@@ -34,6 +36,26 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     'In Progress',
     'Resolved',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReports();
+  }
+
+  void _loadReports() {
+    reportsFuture = ReportService().myReports(
+      FirebaseAuth.instance.currentUser?.uid ?? '',
+    ).first;
+  }
+
+  Future<void> _refreshReports() async {
+    setState(() {
+      _loadReports();
+    });
+
+    await reportsFuture;
+  }
 
   @override
   void dispose() {
@@ -47,7 +69,9 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
 
     if (user == null) {
       return const Scaffold(
-        body: Center(child: Text('Please sign in first.')),
+        body: Center(
+          child: Text('Please sign in first.'),
+        ),
       );
     }
 
@@ -63,27 +87,75 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh reports',
+            onPressed: _refreshReports,
+            icon: const Icon(
+              Icons.refresh,
+              color: citizenInk,
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: citizenGreen,
         foregroundColor: Colors.white,
-        onPressed: () {
-          Navigator.push(
+        onPressed: () async {
+          await Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => const ReportScreen(),
             ),
           );
+
+          if (mounted) {
+            _refreshReports();
+          }
         },
         icon: const Icon(Icons.add),
         label: const Text('New Report'),
       ),
-      body: StreamBuilder<List<ReportModel>>(
-        stream: ReportService().myReports(user.uid),
+      body: FutureBuilder<List<ReportModel>>(
+        future: reportsFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(
-              child: Text('Unable to load reports. Please try again.'),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_outlined,
+                      size: 45,
+                      color: citizenMuted,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Unable to load reports.',
+                      style: TextStyle(
+                        color: citizenInk,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: citizenMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton(
+                      onPressed: _refreshReports,
+                      child: const Text('Try Again'),
+                    ),
+                  ],
+                ),
+              ),
             );
           }
 
@@ -104,7 +176,9 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
           final inProgress = reports.where((r) {
             final status = r.status.toLowerCase();
             return status == 'in progress' ||
-                status == 'in_progress';
+                status == 'in_progress' ||
+                status == 'task assigned' ||
+                status == 'task completed – awaiting verification';
           }).length;
 
           final resolved = reports
@@ -119,160 +193,160 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                     report.category.toLowerCase().contains(query) ||
                     report.location.toLowerCase().contains(query);
 
+            final normalizedStatus = report.status.toLowerCase();
             final matchesFilter = selectedFilter == 'All' ||
-                report.status.toLowerCase() ==
-                    selectedFilter.toLowerCase();
+                normalizedStatus == selectedFilter.toLowerCase() ||
+                (selectedFilter == 'In Progress' &&
+                    (normalizedStatus == 'in_progress' ||
+                        normalizedStatus == 'task assigned' ||
+                        normalizedStatus ==
+                            'task completed – awaiting verification'));
 
             return matchesSearch && matchesFilter;
           }).toList();
 
-          return Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+          return RefreshIndicator(
+            color: citizenGreen,
+            onRefresh: _refreshReports,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+              children: [
+                _overviewCard(reports.length),
+                const SizedBox(height: 16),
+
+                Row(
                   children: [
-                    _overviewCard(reports.length),
-                    const SizedBox(height: 16),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _summaryCard(
-                            'Pending',
-                            pending,
-                            Icons.pending_actions_outlined,
-                            const Color(0xFFE69A32),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _summaryCard(
-                            'In Progress',
-                            inProgress,
-                            Icons.autorenew,
-                            const Color(0xFF3986C8),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _summaryCard(
-                            'Resolved',
-                            resolved,
-                            Icons.check_circle_outline,
-                            citizenGreen,
-                          ),
-                        ),
-                      ],
+                    Expanded(
+                      child: _summaryCard(
+                        'Pending',
+                        pending,
+                        Icons.pending_actions_outlined,
+                        const Color(0xFFE69A32),
+                      ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _summaryCard(
+                        'In Progress',
+                        inProgress,
+                        Icons.autorenew,
+                        const Color(0xFF3986C8),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _summaryCard(
+                        'Resolved',
+                        resolved,
+                        Icons.check_circle_outline,
+                        citizenGreen,
+                      ),
+                    ),
+                  ],
+                ),
 
-                    const SizedBox(height: 22),
+                const SizedBox(height: 22),
 
+                const Text(
+                  'Find Your Reports',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: citizenInk,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Search reports...',
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: citizenMuted,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding:
+                    const EdgeInsets.symmetric(vertical: 14),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                Wrap(
+                  spacing: 8,
+                  children: filters.map((filter) {
+                    final selected = selectedFilter == filter;
+
+                    return ChoiceChip(
+                      label: Text(filter),
+                      selected: selected,
+                      onSelected: (_) {
+                        setState(() {
+                          selectedFilter = filter;
+                        });
+                      },
+                      selectedColor: citizenGreen,
+                      backgroundColor: Colors.white,
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.white : citizenInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      side: BorderSide.none,
+                    );
+                  }).toList(),
+                ),
+
+                const SizedBox(height: 20),
+
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     const Text(
-                      'Find Your Reports',
+                      'My Report List',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
                         color: citizenInk,
                       ),
                     ),
-
-                    const SizedBox(height: 12),
-
-                    TextField(
-                      controller: _searchController,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: 'Search complaints...',
-                        prefixIcon: const Icon(
-                          Icons.search,
-                          color: citizenMuted,
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding:
-                        const EdgeInsets.symmetric(vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide.none,
-                        ),
+                    Text(
+                      '${filteredReports.length} results',
+                      style: const TextStyle(
+                        color: citizenMuted,
+                        fontSize: 12,
                       ),
                     ),
-
-                    const SizedBox(height: 14),
-
-                    Wrap(
-                      spacing: 8,
-                      children: filters.map((filter) {
-                        final selected = selectedFilter == filter;
-
-                        return ChoiceChip(
-                          label: Text(filter),
-                          selected: selected,
-                          onSelected: (_) {
-                            setState(() {
-                              selectedFilter = filter;
-                            });
-                          },
-                          selectedColor: citizenGreen,
-                          backgroundColor: Colors.white,
-                          labelStyle: TextStyle(
-                            color: selected
-                                ? Colors.white
-                                : citizenInk,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          side: BorderSide.none,
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    Row(
-                      mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'My Complaint List',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: citizenInk,
-                          ),
-                        ),
-                        Text(
-                          '${filteredReports.length} results',
-                          style: const TextStyle(
-                            color: citizenMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    if (filteredReports.isEmpty)
-                      _emptyState(
-                        reports.isEmpty
-                            ? 'No reports submitted yet.'
-                            : 'No matching reports found.',
-                        reports.isEmpty
-                            ? 'Your submitted reports will appear here.'
-                            : 'Try another search or status filter.',
-                      )
-                    else
-                      ...filteredReports.map(
-                            (report) => Padding(
-                          padding: const EdgeInsets.only(bottom: 13),
-                          child: _reportCard(context, report),
-                        ),
-                      ),
                   ],
                 ),
-              ),
-            ],
+
+                const SizedBox(height: 12),
+
+                if (filteredReports.isEmpty)
+                  _emptyState(
+                    reports.isEmpty
+                        ? 'No reports submitted yet.'
+                        : 'No matching reports found.',
+                    reports.isEmpty
+                        ? 'Your submitted reports will appear here.'
+                        : 'Try another search or status filter.',
+                  )
+                else
+                  ...filteredReports.map(
+                        (report) => Padding(
+                      padding: const EdgeInsets.only(bottom: 13),
+                      child: _reportCard(context, report),
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -313,7 +387,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             ),
           ),
           const Text(
-            'Total complaints submitted',
+            'Total reports submitted',
             style: TextStyle(
               color: Colors.white,
               fontSize: 14,

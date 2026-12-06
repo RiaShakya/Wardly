@@ -1,11 +1,11 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import '../models/report_model.dart';
-import '../constants.dart';
+import 'api_service.dart';
 
 class ReportService {
-  final FirebaseFirestore db = FirebaseFirestore.instance;
+  // ----------------------------------------------------
+  // CITIZEN: Create a report.
+  // ----------------------------------------------------
 
   Future<String> createReport({
     required String citizenId,
@@ -13,110 +13,167 @@ class ReportService {
     required String category,
     required String description,
     required String location,
-
-    // Incident location
     required String municipalityId,
     required String municipality,
     required String wardNumber,
-
     String? imageUrl,
   }) async {
-    final ref = db.collection('reports').doc();
+    // The backend gets the citizen ID from the verified Firebase token.
+    // We do not trust a citizen ID sent by the Flutter app.
 
-    final report = ReportModel(
-      id: ref.id,
-      citizenId: citizenId,
+    final response = await ApiService.createReport(
       title: title,
       category: category,
       description: description,
       location: location,
-      municipalityId: municipalityId,
       municipality: municipality,
       wardNumber: wardNumber,
-      status: 'Pending',
       imageUrl: imageUrl,
     );
 
-    await ref.set(report.toMap());
+    final report = response['report'];
 
-    return ref.id;
+    if (report is Map && report['ReportID'] != null) {
+      return report['ReportID'].toString();
+    }
+
+    if (report is Map && report['id'] != null) {
+      return report['id'].toString();
+    }
+
+    throw Exception('Report was saved, but its ID was not returned.');
   }
+
+  // ----------------------------------------------------
+  // CITIZEN: Retrieve personal reports.
+  // ----------------------------------------------------
 
   Stream<List<ReportModel>> myReports(String citizenId) {
-    return db
-        .collection('reports')
-        .where('citizenId', isEqualTo: citizenId)
-        .snapshots()
-        .map((snapshot) {
-      final reports = snapshot.docs
-          .map((doc) => ReportModel.fromDoc(doc))
-          .toList();
+    return Stream.fromFuture(
+      ApiService.getMyReports(),
+    ).map((reports) {
+      final result = reports.map((item) {
+        return ReportModel.fromMap(
+          Map<String, dynamic>.from(item),
+        );
+      }).toList();
 
-      reports.sort(
+      result.sort(
             (a, b) => (b.createdAt ?? DateTime(2000))
             .compareTo(a.createdAt ?? DateTime(2000)),
       );
 
-      return reports;
+      return result;
     });
   }
 
-  // Existing general stream retained for compatibility.
-  // Officer access must be restricted by Firestore security rules.
+  // ----------------------------------------------------
+  // OFFICER: Retrieve all reports in the Officer's ward.
+  // ----------------------------------------------------
+
   Stream<List<ReportModel>> allReports() {
-    return db.collection('reports').snapshots().map((snapshot) {
-      final reports = snapshot.docs
-          .map((doc) => ReportModel.fromDoc(doc))
-          .toList();
+    return Stream.fromFuture(
+      ApiService.getOfficerReports(),
+    ).map((reports) {
+      final result = reports.map((item) {
+        return ReportModel.fromMap(
+          Map<String, dynamic>.from(item),
+        );
+      }).toList();
 
-      reports.sort(
+      result.sort(
             (a, b) => (b.createdAt ?? DateTime(2000))
             .compareTo(a.createdAt ?? DateTime(2000)),
       );
 
-      return reports;
+      return result;
     });
   }
 
-  // Retrieve complaints assigned to a specific municipality and ward.
+  // ----------------------------------------------------
+  // OFFICER: Retrieve reports for the logged-in Officer.
+  // ----------------------------------------------------
+
   Stream<List<ReportModel>> reportsForWard({
     required String municipalityId,
     required String wardNumber,
   }) {
-    return db
-        .collection('reports')
-        .where('municipalityId', isEqualTo: municipalityId)
-        .where('wardNumber', isEqualTo: wardNumber)
-        .snapshots()
-        .map((snapshot) {
-      final reports = snapshot.docs
-          .map((doc) => ReportModel.fromDoc(doc))
-          .toList();
+    // The backend automatically identifies the Officer's ward
+    // using their authenticated SQL Server profile.
+    // These existing parameters are retained for compatibility.
 
-      reports.sort(
-            (a, b) => (b.createdAt ?? DateTime(2000))
-            .compareTo(a.createdAt ?? DateTime(2000)),
-      );
-
-      return reports;
-    });
+    return allReports();
   }
+
+  // ----------------------------------------------------
+  // OFFICER: Retrieve one report's complete details.
+  // ----------------------------------------------------
+
+  Future<ReportModel> getReportDetails(String reportId) async {
+    final id = int.tryParse(reportId);
+
+    if (id == null || id <= 0) {
+      throw Exception('Invalid report ID.');
+    }
+
+    final reportData = await ApiService.getReportDetails(id);
+
+    return ReportModel.fromMap(reportData);
+  }
+
+  // ----------------------------------------------------
+  // OFFICER: Update report status.
+  // ----------------------------------------------------
 
   Future<void> updateReportStatus(
       String reportId,
-      String status,
-      ) async {
-    if (!WardlyConstants.reportStatuses.contains(status)) {
-      throw ArgumentError('Invalid report status');
+      String status, {
+        String? officerRemarks,
+      }) async {
+    final id = int.tryParse(reportId);
+
+    if (id == null || id <= 0) {
+      throw Exception('Invalid report ID.');
     }
 
-    await db.collection('reports').doc(reportId).update({
-      'status': status,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    await ApiService.updateReportStatus(
+      reportId: id,
+      status: status,
+      officerRemarks: officerRemarks,
+    );
   }
 
+  // ----------------------------------------------------
+  // OFFICER: Update status and remarks using a ReportModel.
+  // ----------------------------------------------------
+
+  Future<ReportModel> saveOfficerChanges({
+    required String reportId,
+    required String status,
+    required String officerRemarks,
+  }) async {
+    final id = int.tryParse(reportId);
+
+    if (id == null || id <= 0) {
+      throw Exception('Invalid report ID.');
+    }
+
+    final updatedReport = await ApiService.updateReportStatus(
+      reportId: id,
+      status: status,
+      officerRemarks: officerRemarks,
+    );
+
+    return ReportModel.fromMap(updatedReport);
+  }
+
+  // ----------------------------------------------------
+  // DELETE: Not connected yet.
+  // ----------------------------------------------------
+
   Future<void> deleteReport(String reportId) async {
-    await db.collection('reports').doc(reportId).delete();
+    throw UnimplementedError(
+      'Report deletion will be connected when required.',
+    );
   }
 }

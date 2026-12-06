@@ -1,6 +1,9 @@
 
 import 'package:flutter/material.dart';
+
 import '../services/app_settings.dart';
+import '../../shared/models/report_model.dart';
+import '../../shared/services/report_service.dart';
 import 'report_details_screen.dart';
 
 const Color reportGreen = Color(0xFF07845B);
@@ -8,7 +11,7 @@ const Color reportInk = Color(0xFF19352A);
 const Color reportCream = Color(0xFFF7F8F3);
 const Color reportMuted = Color(0xFF89968E);
 
-// Shared translations for this screen and its child widgets.
+// Shared translations.
 String reportText(String english) {
   if (AppSettings.instance.selectedLanguage != 'Nepali') {
     return english;
@@ -16,29 +19,28 @@ String reportText(String english) {
 
   const translations = {
     'All Reports': 'सबै रिपोर्टहरू',
-    'Manage community complaints': 'समुदायका गुनासाहरू व्यवस्थापन गर्नुहोस्',
+    'Manage community complaints': 'समुदायका रिपोर्टहरू व्यवस्थापन गर्नुहोस्',
     'REPORT OVERVIEW': 'रिपोर्टहरूको विवरण',
-    'Total complaints received': 'प्राप्त कुल गुनासाहरू',
+    'Total complaints received': 'प्राप्त कुल रिपोर्टहरू',
     'All': 'सबै',
     'Pending': 'बाँकी',
     'In Progress': 'प्रगतिमा',
     'Resolved': 'समाधान भएको',
-    'Search complaints...': 'गुनासाहरू खोज्नुहोस्...',
-    'Complaint List': 'गुनासाहरूको सूची',
+    'Search complaints...': 'रिपोर्टहरू खोज्नुहोस्...',
+    'Complaint List': 'रिपोर्टहरूको सूची',
     'results': 'नतिजाहरू',
-    'No complaints found': 'कुनै गुनासो भेटिएन',
+    'No complaints found': 'कुनै रिपोर्ट भेटिएन',
     'Try another search or status filter.':
     'अर्को शब्द वा स्थिति छनोट गरेर खोज्नुहोस्।',
-    'Damaged Road': 'क्षतिग्रस्त सडक',
-    'Roads & Infrastructure': 'सडक तथा पूर्वाधार',
-    'Water Supply Problem': 'खानेपानी समस्या',
-    'Water Supply': 'खानेपानी',
-    'Garbage Collection Issue': 'फोहोर संकलन समस्या',
-    'Waste Management': 'फोहोर व्यवस्थापन',
-    'Streetlight Not Working': 'सडक बत्तीले काम नगरेको',
-    'Electricity': 'विद्युत्',
     'Ward area': 'वडा क्षेत्र',
     'View Details': 'विवरण हेर्नुहोस्',
+    'Unable to load reports': 'रिपोर्टहरू लोड गर्न सकिएन',
+    'Please check your connection and try again.':
+    'कृपया आफ्नो इन्टरनेट जडान जाँच गरी फेरि प्रयास गर्नुहोस्।',
+    'Retry': 'पुनः प्रयास गर्नुहोस्',
+    'Loading reports...': 'रिपोर्टहरू लोड हुँदैछन्...',
+    'Task Assigned': 'काम तोकिएको',
+    'Task Completed – Awaiting Verification': 'काम सम्पन्न – प्रमाणीकरण बाँकी',
   };
 
   return translations[english] ?? english;
@@ -53,51 +55,21 @@ class AllReportsScreen extends StatefulWidget {
 
 class _AllReportsScreenState extends State<AllReportsScreen> {
   final TextEditingController searchController = TextEditingController();
+  final ReportService reportService = ReportService();
 
   String selectedFilter = 'All';
 
-  final List<Map<String, dynamic>> reports = [
-    {
-      'title': 'Damaged Road',
-      'category': 'Roads & Infrastructure',
-      'location': 'Ward area',
-      'status': 'Pending',
-      'date': '24 Nov 2026',
-      'icon': Icons.add_road_rounded,
-      'color': const Color(0xFFD18A24),
-      'light': const Color(0xFFFFF2DE),
-    },
-    {
-      'title': 'Water Supply Problem',
-      'category': 'Water Supply',
-      'location': 'Ward area',
-      'status': 'In Progress',
-      'date': '23 Nov 2026',
-      'icon': Icons.water_drop_rounded,
-      'color': const Color(0xFF477FC0),
-      'light': const Color(0xFFEAF2FC),
-    },
-    {
-      'title': 'Garbage Collection Issue',
-      'category': 'Waste Management',
-      'location': 'Ward area',
-      'status': 'Resolved',
-      'date': '22 Nov 2026',
-      'icon': Icons.delete_outline_rounded,
-      'color': reportGreen,
-      'light': const Color(0xFFE2F3E9),
-    },
-    {
-      'title': 'Streetlight Not Working',
-      'category': 'Electricity',
-      'location': 'Ward area',
-      'status': 'Pending',
-      'date': '21 Nov 2026',
-      'icon': Icons.lightbulb_outline_rounded,
-      'color': const Color(0xFF8055B1),
-      'light': const Color(0xFFF0E9F8),
-    },
-  ];
+  late Stream<List<ReportModel>> reportsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    loadReports();
+  }
+
+  void loadReports() {
+    reportsStream = reportService.allReports();
+  }
 
   @override
   void dispose() {
@@ -105,24 +77,123 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get filteredReports {
-    return reports.where((report) {
-      final query = searchController.text.toLowerCase();
+  // Convert SQL report status into the status categories used by this screen.
+  String displayStatus(String status) {
+    final normalized = status.toLowerCase().trim();
 
+    if (normalized == 'task assigned' ||
+        normalized == 'task completed – awaiting verification' ||
+        normalized == 'task completed - awaiting verification') {
+      return 'In Progress';
+    }
+
+    return status;
+  }
+
+  // Select an icon and color according to the report category.
+  Map<String, dynamic> categoryStyle(String category) {
+    final value = category.toLowerCase();
+
+    if (value.contains('road') || value.contains('infrastructure')) {
+      return {
+        'icon': Icons.add_road_rounded,
+        'color': const Color(0xFFD18A24),
+        'light': const Color(0xFFFFF2DE),
+      };
+    }
+
+    if (value.contains('water')) {
+      return {
+        'icon': Icons.water_drop_rounded,
+        'color': const Color(0xFF477FC0),
+        'light': const Color(0xFFEAF2FC),
+      };
+    }
+
+    if (value.contains('waste') ||
+        value.contains('garbage') ||
+        value.contains('clean')) {
+      return {
+        'icon': Icons.delete_outline_rounded,
+        'color': reportGreen,
+        'light': const Color(0xFFE2F3E9),
+      };
+    }
+
+    if (value.contains('electric') || value.contains('light')) {
+      return {
+        'icon': Icons.lightbulb_outline_rounded,
+        'color': const Color(0xFF8055B1),
+        'light': const Color(0xFFF0E9F8),
+      };
+    }
+
+    return {
+      'icon': Icons.assignment_outlined,
+      'color': reportGreen,
+      'light': const Color(0xFFE2F3E9),
+    };
+  }
+
+  String formatDate(DateTime? date) {
+    if (date == null) return 'Date unavailable';
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  List<Map<String, dynamic>> convertReports(List<ReportModel> items) {
+    return items.map((report) {
+      final style = categoryStyle(report.category);
+
+      final location = report.location.isNotEmpty
+          ? report.location
+          : report.municipality.isNotEmpty
+          ? '${report.municipality}, Ward ${report.wardNumber}'
+          : 'Ward area';
+
+      return {
+        'id': report.id,
+        'title': report.title,
+        'category': report.category,
+        'description': report.description,
+        'location': location,
+        'municipality': report.municipality,
+        'wardNumber': report.wardNumber,
+        'status': displayStatus(report.status),
+        'actualStatus': report.status,
+        'date': formatDate(report.createdAt),
+        'icon': style['icon'],
+        'color': style['color'],
+        'light': style['light'],
+        'imageUrl': report.imageUrl,
+      };
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> filteredReports(
+      List<Map<String, dynamic>> reports,
+      ) {
+    final query = searchController.text.toLowerCase().trim();
+
+    return reports.where((report) {
       final matchesSearch =
           report['title'].toString().toLowerCase().contains(query) ||
               report['category'].toString().toLowerCase().contains(query) ||
               report['location'].toString().toLowerCase().contains(query);
 
-      final matchesFilter =
-          selectedFilter == 'All' ||
-              report['status'] == selectedFilter;
+      final matchesFilter = selectedFilter == 'All' ||
+          report['status'] == selectedFilter;
 
       return matchesSearch && matchesFilter;
     }).toList();
   }
 
-  int countStatus(String status) {
+  int countStatus(List<Map<String, dynamic>> reports, String status) {
     return reports.where((report) => report['status'] == status).length;
   }
 
@@ -131,28 +202,24 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => ReportDetailsScreen(
-          title: report['title'],
-          category: report['category'],
-          location: report['location'],
-          status: report['status'],
-          date: report['date'],
+          reportId: report['id'].toString(),
         ),
       ),
     );
 
-    if (result != null && mounted) {
+    if (result == true) {
       setState(() {
-        report['status'] = result;
+        reportsStream = ReportService().allReports();
       });
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: AppSettings.instance,
       builder: (context, child) {
-        final visibleReports = filteredReports;
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final textColor = colors.onSurface;
@@ -163,51 +230,412 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
         return Scaffold(
           backgroundColor: theme.scaffoldBackgroundColor,
           body: SafeArea(
-            child: CustomScrollView(
-              slivers: [
-                // HEADER
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 15, 20, 12),
-                    child: Row(
+            child: StreamBuilder<List<ReportModel>>(
+              stream: reportsStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: Icon(
-                            Icons.arrow_back_rounded,
-                            color: textColor,
-                            size: 25,
+                        const CircularProgressIndicator(
+                          color: reportGreen,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          reportText('Loading reports...'),
+                          style: TextStyle(color: mutedColor),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(30),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.cloud_off_rounded,
+                            size: 55,
+                            color: mutedColor,
+                          ),
+                          const SizedBox(height: 15),
+                          Text(
+                            reportText('Unable to load reports'),
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            snapshot.error.toString(),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: mutedColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: () {
+                              setState(loadReports);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: reportGreen,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: Text(reportText('Retry')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                final reports = convertReports(snapshot.data ?? []);
+                final visibleReports = filteredReports(reports);
+
+                return CustomScrollView(
+                  slivers: [
+                    // HEADER
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 15, 20, 12),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              onPressed: () => Navigator.pop(context),
+                              icon: Icon(
+                                Icons.arrow_back_rounded,
+                                color: textColor,
+                                size: 25,
+                              ),
+                            ),
+                            Container(
+                              height: 44,
+                              width: 44,
+                              decoration: BoxDecoration(
+                                color: reportGreen,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.assignment_rounded,
+                                color: Colors.white,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    reportText('All Reports'),
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    reportText('Manage community complaints'),
+                                    style: TextStyle(
+                                      color: mutedColor,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Refresh',
+                              onPressed: () {
+                                setState(loadReports);
+                              },
+                              icon: Icon(
+                                Icons.refresh_rounded,
+                                color: reportGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // SUMMARY BANNER
+                    SliverToBoxAdapter(
+                      child: Container(
+                        margin: const EdgeInsets.fromLTRB(20, 15, 20, 20),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFF087B55),
+                              Color(0xFF16A575),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(23),
+                          boxShadow: [
+                            BoxShadow(
+                              color: reportGreen.withValues(alpha: 0.17),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    reportText('REPORT OVERVIEW'),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 10,
+                                      letterSpacing: 1.2,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 9),
+                                  Text(
+                                    '${reports.length}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 35,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  Text(
+                                    reportText('Total complaints received'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              height: 76,
+                              width: 76,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.analytics_rounded,
+                                color: Colors.white,
+                                size: 39,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // STATUS SUMMARY
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SummaryCard(
+                                title: 'Pending',
+                                value: countStatus(reports, 'Pending').toString(),
+                                color: const Color(0xFFD18A24),
+                                light: const Color(0xFFFFF2DE),
+                                icon: Icons.schedule_rounded,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: SummaryCard(
+                                title: 'In Progress',
+                                value: countStatus(reports, 'In Progress').toString(),
+                                color: const Color(0xFF8055B1),
+                                light: const Color(0xFFF0E9F8),
+                                icon: Icons.autorenew_rounded,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: SummaryCard(
+                                title: 'Resolved',
+                                value: countStatus(reports, 'Resolved').toString(),
+                                color: reportGreen,
+                                light: const Color(0xFFE2F3E9),
+                                icon: Icons.check_circle_rounded,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // SEARCH FIELD
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 25, 20, 18),
+                        child: TextField(
+                          controller: searchController,
+                          onChanged: (_) => setState(() {}),
+                          style: TextStyle(color: textColor),
+                          decoration: InputDecoration(
+                            hintText: reportText('Search complaints...'),
+                            hintStyle: TextStyle(
+                              color: mutedColor,
+                              fontSize: 13,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              color: reportGreen,
+                            ),
+                            suffixIcon: searchController.text.isNotEmpty
+                                ? IconButton(
+                              onPressed: () {
+                                searchController.clear();
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            )
+                                : null,
+                            filled: true,
+                            fillColor: cardColor,
+                            contentPadding:
+                            const EdgeInsets.symmetric(vertical: 16),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(17),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(17),
+                              borderSide: BorderSide(color: borderColor),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(17),
+                              borderSide: const BorderSide(
+                                color: reportGreen,
+                                width: 1.5,
+                              ),
+                            ),
                           ),
                         ),
-                        Container(
-                          height: 44,
-                          width: 44,
-                          decoration: BoxDecoration(
-                            color: reportGreen,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.assignment_rounded,
-                            color: Colors.white,
-                            size: 24,
-                          ),
+                      ),
+                    ),
+
+                    // FILTER CHIPS
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 43,
+                        child: ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            'All',
+                            'Pending',
+                            'In Progress',
+                            'Resolved',
+                          ].map((filter) {
+                            final selected = selectedFilter == filter;
+
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 9),
+                              child: ChoiceChip(
+                                label: Text(reportText(filter)),
+                                selected: selected,
+                                showCheckmark: false,
+                                onSelected: (_) {
+                                  setState(() {
+                                    selectedFilter = filter;
+                                  });
+                                },
+                                backgroundColor: cardColor,
+                                selectedColor: reportGreen,
+                                side: BorderSide(
+                                  color: selected ? reportGreen : borderColor,
+                                ),
+                                labelStyle: TextStyle(
+                                  color: selected ? Colors.white : textColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                              ),
+                            );
+                          }).toList(),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                reportText('All Reports'),
+                      ),
+                    ),
+
+                    // REPORT LIST TITLE
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 25, 20, 13),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                reportText('Complaint List'),
                                 style: TextStyle(
                                   color: textColor,
-                                  fontSize: 22,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
-                              const SizedBox(height: 3),
+                            ),
+                            Text(
+                              '${visibleReports.length} ${reportText('results')}',
+                              style: TextStyle(
+                                color: mutedColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // REPORT CARDS
+                    if (visibleReports.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(40),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.search_off_rounded,
+                                size: 55,
+                                color: mutedColor,
+                              ),
+                              const SizedBox(height: 12),
                               Text(
-                                reportText('Manage community complaints'),
+                                reportText('No complaints found'),
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                reportText(
+                                  'Try another search or status filter.',
+                                ),
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: mutedColor,
                                   fontSize: 11,
@@ -216,307 +644,30 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                              final report = visibleReports[index];
 
-                // SUMMARY BANNER
-                SliverToBoxAdapter(
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(20, 15, 20, 20),
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF087B55),
-                          Color(0xFF16A575),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(23),
-                      boxShadow: [
-                        BoxShadow(
-                          color: reportGreen.withValues(alpha: 0.17),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                reportText('REPORT OVERVIEW'),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 10,
-                                  letterSpacing: 1.2,
-                                  fontWeight: FontWeight.bold,
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 13),
+                                child: ReportCard(
+                                  report: report,
+                                  onTap: () => openReport(report),
                                 ),
-                              ),
-                              const SizedBox(height: 9),
-                              Text(
-                                '${reports.length}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 35,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              Text(
-                                reportText('Total complaints received'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          height: 76,
-                          width: 76,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.analytics_rounded,
-                            color: Colors.white,
-                            size: 39,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // STATUS SUMMARY
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SummaryCard(
-                            title: 'Pending',
-                            value: countStatus('Pending').toString(),
-                            color: const Color(0xFFD18A24),
-                            light: const Color(0xFFFFF2DE),
-                            icon: Icons.schedule_rounded,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SummaryCard(
-                            title: 'In Progress',
-                            value: countStatus('In Progress').toString(),
-                            color: const Color(0xFF8055B1),
-                            light: const Color(0xFFF0E9F8),
-                            icon: Icons.autorenew_rounded,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SummaryCard(
-                            title: 'Resolved',
-                            value: countStatus('Resolved').toString(),
-                            color: reportGreen,
-                            light: const Color(0xFFE2F3E9),
-                            icon: Icons.check_circle_rounded,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // SEARCH FIELD
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 25, 20, 18),
-                    child: TextField(
-                      controller: searchController,
-                      onChanged: (_) => setState(() {}),
-                      style: TextStyle(color: textColor),
-                      decoration: InputDecoration(
-                        hintText: reportText('Search complaints...'),
-                        hintStyle: TextStyle(
-                          color: mutedColor,
-                          fontSize: 13,
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: reportGreen,
-                        ),
-                        suffixIcon: searchController.text.isNotEmpty
-                            ? IconButton(
-                          onPressed: () {
-                            searchController.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        )
-                            : null,
-                        filled: true,
-                        fillColor: cardColor,
-                        contentPadding:
-                        const EdgeInsets.symmetric(vertical: 16),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(17),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(17),
-                          borderSide: BorderSide(color: borderColor),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(17),
-                          borderSide: const BorderSide(
-                            color: reportGreen,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // FILTER CHIPS
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 43,
-                    child: ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        'All',
-                        'Pending',
-                        'In Progress',
-                        'Resolved',
-                      ].map((filter) {
-                        final selected = selectedFilter == filter;
-
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 9),
-                          child: ChoiceChip(
-                            label: Text(reportText(filter)),
-                            selected: selected,
-                            showCheckmark: false,
-                            onSelected: (_) {
-                              setState(() {
-                                selectedFilter = filter;
-                              });
+                              );
                             },
-                            backgroundColor: cardColor,
-                            selectedColor: reportGreen,
-                            side: BorderSide(
-                              color: selected ? reportGreen : borderColor,
-                            ),
-                            labelStyle: TextStyle(
-                              color: selected ? Colors.white : textColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
-
-                // COMPLAINT LIST TITLE
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 25, 20, 13),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            reportText('Complaint List'),
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                            ),
+                            childCount: visibleReports.length,
                           ),
                         ),
-                        Text(
-                          '${visibleReports.length} ${reportText('results')}',
-                          style: TextStyle(
-                            color: mutedColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // REPORT CARDS
-                if (visibleReports.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(40),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.search_off_rounded,
-                            size: 55,
-                            color: mutedColor,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            reportText('No complaints found'),
-                            style: TextStyle(
-                              color: textColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            reportText(
-                              'Try another search or status filter.',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: mutedColor,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
                       ),
-                    ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                          final report = visibleReports[index];
-
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 13),
-                            child: ReportCard(
-                              report: report,
-                              onTap: () => openReport(report),
-                            ),
-                          );
-                        },
-                        childCount: visibleReports.length,
-                      ),
-                    ),
-                  ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -661,7 +812,7 @@ class ReportCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          reportText(report['title']),
+                          report['title'].toString(),
                           style: TextStyle(
                             color: colors.onSurface,
                             fontSize: 14,
@@ -670,7 +821,7 @@ class ReportCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          reportText(report['category']),
+                          report['category'].toString(),
                           style: TextStyle(
                             color: colors.onSurfaceVariant,
                             fontSize: 10,
@@ -698,7 +849,9 @@ class ReportCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      reportText(report['location']),
+                      report['location'].toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
                         fontSize: 10,
@@ -712,7 +865,7 @@ class ReportCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    report['date'],
+                    report['date'].toString(),
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
                       fontSize: 10,
@@ -739,7 +892,7 @@ class ReportCard extends StatelessWidget {
                         Icon(Icons.circle, color: color, size: 8),
                         const SizedBox(width: 6),
                         Text(
-                          reportText(report['status']),
+                          reportText(report['status'].toString()),
                           style: TextStyle(
                             color: color,
                             fontSize: 10,
@@ -750,7 +903,6 @@ class ReportCard extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  const SizedBox(width: 5),
                   Text(
                     reportText('View Details'),
                     style: const TextStyle(
