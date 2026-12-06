@@ -563,6 +563,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: 12),
 
                   // Projects and Analytics
+
+
                   Row(
                     children: [
                       Expanded(

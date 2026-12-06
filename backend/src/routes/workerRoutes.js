@@ -513,6 +513,225 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
   }
 });
 
+// ==========================================
+// PERMANENT OFFICER - WORKER TEAM MANAGEMENT
+// ==========================================
+
+// GET WORKERS IN THE OFFICER'S MUNICIPALITY AND WARD
+router.get('/team', verifyToken, async (req, res) => {
+  try {
+    const officerId = req.user.uid || req.user.user_id || req.user.sub;
+
+    const officer = await getApprovedOfficer(officerId);
+
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only approved officers can manage workers.',
+      });
+    }
+
+    const pool = await sql.connect();
+
+    const result = await pool.request()
+      .input('municipality', sql.NVarChar(150), officer.Municipality)
+      .input('wardNumber', sql.NVarChar(30), officer.WardNumber)
+      .input('officerId', sql.NVarChar(128), officerId)
+      .query(`
+        SELECT
+          u.FirebaseUID AS workerId,
+          u.FullName AS name,
+          u.Email AS email,
+          u.Phone AS phone,
+          u.Approved AS isActive,
+          a.OfficerID AS assignedOfficerId,
+          CASE
+            WHEN a.OfficerID = @officerId THEN CAST(1 AS BIT)
+            ELSE CAST(0 AS BIT)
+          END AS isAssignedToMe,
+          CASE
+            WHEN a.OfficerID IS NOT NULL
+                 AND a.OfficerID <> @officerId
+            THEN CAST(1 AS BIT)
+            ELSE CAST(0 AS BIT)
+          END AS assignedElsewhere
+        FROM dbo.Users u
+        LEFT JOIN dbo.WorkerOfficerAssignments a
+          ON a.WorkerID = u.FirebaseUID
+          AND a.IsActive = 1
+        WHERE
+          LOWER(u.Role) = 'worker'
+          AND u.Municipality = @municipality
+          AND u.WardNumber = @wardNumber
+        ORDER BY u.FullName;
+      `);
+
+    return res.status(200).json({
+      success: true,
+      workers: result.recordset,
+    });
+  } catch (error) {
+    console.error('Get officer team error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to load team workers.',
+    });
+  }
+});
+
+
+// ASSIGN A WORKER TO THE LOGGED-IN OFFICER
+router.post('/team/assign', verifyToken, async (req, res) => {
+  try {
+    const officerId = req.user.uid || req.user.user_id || req.user.sub;
+    const { workerId } = req.body;
+
+    if (!workerId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Worker ID is required.',
+      });
+    }
+
+    const officer = await getApprovedOfficer(officerId);
+
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only approved officers can assign workers.',
+      });
+    }
+
+    const pool = await sql.connect();
+
+    // Confirm that the worker belongs to this exact municipality and ward.
+    const workerResult = await pool.request()
+      .input('workerId', sql.NVarChar(128), workerId)
+      .input('municipality', sql.NVarChar(150), officer.Municipality)
+      .input('wardNumber', sql.NVarChar(30), officer.WardNumber)
+      .query(`
+        SELECT FirebaseUID
+        FROM dbo.Users
+        WHERE FirebaseUID = @workerId
+          AND LOWER(Role) = 'worker'
+          AND Approved = 1
+          AND Municipality = @municipality
+          AND WardNumber = @wardNumber;
+      `);
+
+    if (workerResult.recordset.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Active worker not found in your municipality and ward.',
+      });
+    }
+
+    // Prevent assigning a worker who already belongs to another officer.
+    const existing = await pool.request()
+      .input('workerId', sql.NVarChar(128), workerId)
+      .query(`
+        SELECT AssignmentID
+        FROM dbo.WorkerOfficerAssignments
+        WHERE WorkerID = @workerId
+          AND IsActive = 1;
+      `);
+
+    if (existing.recordset.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'This worker is already assigned to an officer.',
+      });
+    }
+
+    await pool.request()
+      .input('workerId', sql.NVarChar(128), workerId)
+      .input('officerId', sql.NVarChar(128), officerId)
+      .input('municipality', sql.NVarChar(150), officer.Municipality)
+      .input('wardNumber', sql.NVarChar(30), officer.WardNumber)
+      .query(`
+        INSERT INTO dbo.WorkerOfficerAssignments
+          (WorkerID, OfficerID, Municipality, WardNumber, AssignedAt, IsActive)
+        VALUES
+          (@workerId, @officerId, @municipality, @wardNumber, SYSUTCDATETIME(), 1);
+      `);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Worker successfully added to your team.',
+    });
+  } catch (error) {
+    console.error('Assign team worker error:', error);
+
+    // Handles a simultaneous assignment attempt caught by the unique index.
+    if (error.number === 2601 || error.number === 2627) {
+      return res.status(409).json({
+        success: false,
+        message: 'This worker is already assigned to an officer.',
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to assign worker.',
+    });
+  }
+});
+
+
+// REMOVE A WORKER FROM THE LOGGED-IN OFFICER'S TEAM
+router.delete('/team/:workerId', verifyToken, async (req, res) => {
+  try {
+    const officerId = req.user.uid || req.user.user_id || req.user.sub;
+    const { workerId } = req.params;
+
+    const officer = await getApprovedOfficer(officerId);
+
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only approved officers can manage workers.',
+      });
+    }
+
+    const pool = await sql.connect();
+
+    const result = await pool.request()
+      .input('workerId', sql.NVarChar(128), workerId)
+      .input('officerId', sql.NVarChar(128), officerId)
+      .input('municipality', sql.NVarChar(150), officer.Municipality)
+      .input('wardNumber', sql.NVarChar(30), officer.WardNumber)
+      .query(`
+        UPDATE dbo.WorkerOfficerAssignments
+        SET IsActive = 0
+        WHERE WorkerID = @workerId
+          AND OfficerID = @officerId
+          AND Municipality = @municipality
+          AND WardNumber = @wardNumber
+          AND IsActive = 1;
+      `);
+
+    if (result.rowsAffected[0] === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Worker is not assigned to your team.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Worker removed from your team successfully.',
+    });
+  } catch (error) {
+    console.error('Remove team worker error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to remove worker from your team.',
+    });
+  }
+});
+
 module.exports = router;
 
 // --------------------------------------------------

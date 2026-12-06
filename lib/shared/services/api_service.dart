@@ -638,4 +638,64 @@ class ApiService {
     }
   }
 
+  // PERMANENT WORKER TEAM ASSIGNMENT
+
+  static Future<List<dynamic>> getOfficerTeamWorkers() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/workers/team'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['workers'] as List<dynamic>;
+    }
+
+    throw Exception(data['message'] ?? 'Unable to load team workers.');
+  }
+
+// ASSIGN WORKER TO OFFICER
+  static Future<void> assignWorkerToOfficer({
+    required String workerId,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/workers/team/assign'),
+      headers: headers,
+      body: jsonEncode({'workerId': workerId}),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(data['message'] ?? 'Unable to assign worker.');
+  }
+
+// REMOVE WORKER FROM OFFICER TEAM
+  static Future<void> unassignWorkerFromOfficer({
+    required String workerId,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/workers/team/$workerId'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(data['message'] ?? 'Unable to remove worker.');
+  }
+
 }
