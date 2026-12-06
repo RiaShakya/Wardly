@@ -2,6 +2,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../officer/screens/profile_screen.dart';
 import '../../shared/services/auth_services.dart';
 
 import '../widgets/custom_bottom_nav.dart';
@@ -140,6 +141,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                     color: green,
                   ),
                 ),
+
               ),
             ],
           ),

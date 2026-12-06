@@ -1,49 +1,410 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../shared/services/auth_services.dart';
+import '../../shared/services/api_service.dart';
+import '../../shared/screens/role_selection_screen.dart';
 
-class WorkerProfileScreen extends StatelessWidget {
+class WorkerProfileScreen extends StatefulWidget {
   const WorkerProfileScreen({super.key});
 
+  @override
+  State<WorkerProfileScreen> createState() =>
+      _WorkerProfileScreenState();
+}
+
+class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
   static const Color primaryGreen = Color(0xFF07834B);
-  static const Color darkGreen = Color(0xFF075B38);
-  static const Color backgroundColor = Color(0xFFF6F8F7);
+  static const Color darkGreen = Color(0xFF183B2A);
+  static const Color backgroundColor = Color(0xFFF4F8F5);
   static const Color textColor = Color(0xFF202B25);
 
-  Future<void> _logout(BuildContext context) async {
+  late Future<dynamic> profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    profileFuture = ApiService.getMyProfile();
+  }
+
+  Map<String, dynamic> _extractProfile(dynamic result) {
+    if (result is! Map) {
+      throw Exception('Invalid profile response.');
+    }
+
+    Map<String, dynamic> profile =
+    Map<String, dynamic>.from(result);
+
+    for (int i = 0; i < 4; i++) {
+      final nested =
+          profile['user'] ??
+              profile['profile'] ??
+              profile['data'];
+
+      if (nested is Map) {
+        profile = Map<String, dynamic>.from(nested);
+      } else {
+        break;
+      }
+    }
+
+    return profile;
+  }
+
+  String _getValue(
+      Map<String, dynamic> profile,
+      String field, {
+        String fallback = '',
+      }) {
+    for (final entry in profile.entries) {
+      if (entry.key.toLowerCase() == field.toLowerCase()) {
+        final value = entry.value;
+
+        if (value != null && value.toString().trim().isNotEmpty) {
+          return value.toString();
+        }
+      }
+    }
+
+    return fallback;
+  }
+
+  Future<void> _logout() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Logout'),
+        title: const Text('Log Out'),
         content: const Text(
-          'Are you sure you want to logout?',
+          'Are you sure you want to log out of your account?',
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: primaryGreen,
+              backgroundColor: Colors.red.shade600,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Logout'),
+            child: const Text('Log Out'),
           ),
         ],
       ),
     );
 
-    if (confirm == true) {
-      await AuthService().logout();
-    }
+    if (confirm != true) return;
+
+    await AuthService().logout();
+
+    if (!mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (context) => const RoleSelectionScreen(),
+      ),
+          (route) => false,
+    );
+  }
+
+  Widget _profileTile(
+      IconData icon,
+      String title,
+      String value,
+      ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            color: primaryGreen,
+            size: 21,
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: Colors.grey.shade600,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  value.isEmpty ? 'Not provided' : value,
+                  style: const TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCard({
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(19),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.035),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              color: textColor,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfile(Map<String, dynamic> data, User user) {
+    final name = _getValue(
+      data,
+      'FullName',
+      fallback: 'Field Worker',
+    );
+
+    final email = _getValue(
+      data,
+      'Email',
+      fallback: user.email ?? '',
+    );
+
+    final phone = _getValue(data, 'Phone');
+    final municipality = _getValue(data, 'Municipality');
+    final ward = _getValue(data, 'WardNumber');
+
+    final approved = _getValue(data, 'Approved').toLowerCase();
+
+    final initials = name.trim().isEmpty
+        ? 'W'
+        : name.trim().split(RegExp(r'\s+')).length > 1
+        ? '${name.trim().split(RegExp(r'\s+')).first[0]}${name.trim().split(RegExp(r'\s+')).last[0]}'
+        : name.trim()[0];
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const SizedBox(height: 8),
+
+        // PROFILE HEADER
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            vertical: 28,
+            horizontal: 20,
+          ),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [primaryGreen, darkGreen],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 45,
+                backgroundColor: Colors.white,
+                child: Text(
+                  initials.toUpperCase(),
+                  style: const TextStyle(
+                    color: primaryGreen,
+                    fontSize: 27,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  const Icon(
+                    Icons.verified,
+                    color: Colors.white,
+                    size: 19,
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 6),
+
+              Text(
+                email,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'FIELD WORKER ACCOUNT',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 23),
+
+        // PERSONAL INFORMATION
+        _buildCard(
+          title: 'Personal Information',
+          children: [
+            _profileTile(
+              Icons.person_outline,
+              'Full Name',
+              name,
+            ),
+            _profileTile(
+              Icons.email_outlined,
+              'Email Address',
+              email,
+            ),
+            _profileTile(
+              Icons.phone_outlined,
+              'Phone Number',
+              phone,
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 17),
+
+        // ACCOUNT INFORMATION
+        _buildCard(
+          title: 'Account Information',
+          children: [
+            _profileTile(
+              Icons.work_outline,
+              'Account Role',
+              'Field Worker',
+            ),
+            _profileTile(
+              Icons.location_city_outlined,
+              'Municipality',
+              municipality,
+            ),
+            _profileTile(
+              Icons.location_on_outlined,
+              'Ward Number',
+              ward.isEmpty ? '' : 'Ward $ward',
+            ),
+            _profileTile(
+              Icons.verified_user_outlined,
+              'Approval Status',
+              approved == 'true' || approved == '1'
+                  ? 'Approved'
+                  : 'Not Approved',
+            ),
+            _profileTile(
+              Icons.security_outlined,
+              'Authentication',
+              'Firebase Authentication',
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 25),
+
+        // LOGOUT BUTTON
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: _logout,
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text(
+              'Log Out',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade700,
+              side: BorderSide(
+                color: Colors.red.shade200,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 20),
+      ],
+    );
   }
 
   @override
@@ -61,9 +422,10 @@ class WorkerProfileScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: backgroundColor,
         elevation: 0,
-        surfaceTintColor: Colors.white,
+        surfaceTintColor: backgroundColor,
+        centerTitle: true,
         title: const Text(
           'My Profile',
           style: TextStyle(
@@ -73,15 +435,11 @@ class WorkerProfileScreen extends StatelessWidget {
           ),
         ),
       ),
-
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('workers')
-            .doc(user.uid)
-            .snapshots(),
-
+      body: FutureBuilder<dynamic>(
+        future: profileFuture,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(
                 color: primaryGreen,
@@ -90,251 +448,68 @@ class WorkerProfileScreen extends StatelessWidget {
           }
 
           if (snapshot.hasError) {
-            return const Center(
+            return Center(
               child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'Unable to load profile information. '
-                      'Please check your internet connection or permissions.',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(25),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.red,
+                      size: 42,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Unable to load profile information.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.black54,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                    ElevatedButton(
+                      onPressed: () {
+                        setState(() {
+                          profileFuture =
+                              ApiService.getMyProfile();
+                        });
+                      },
+                      child: const Text('Try Again'),
+                    ),
+                  ],
                 ),
               ),
             );
           }
 
-          if (!snapshot.hasData || !snapshot.data!.exists) {
+          if (!snapshot.hasData || snapshot.data == null) {
             return const Center(
-              child: Text('Worker profile information not found.'),
+              child: Text('Worker profile not found.'),
             );
           }
 
-          final data = snapshot.data!.data()!;
-
-          final String name = data['name']?.toString() ?? '';
-          final String email = data['email']?.toString() ?? '';
-          final String phone = data['phone']?.toString() ?? '';
-          final String municipality =
-              data['municipality']?.toString() ?? '';
-          final String wardNumber =
-              data['wardNumber']?.toString() ?? '';
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-
-                // Profile Header
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 25,
-                    horizontal: 20,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [primaryGreen, darkGreen],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    children: [
-                      const CircleAvatar(
-                        radius: 43,
-                        backgroundColor: Colors.white,
-                        child: Icon(
-                          Icons.engineering_outlined,
-                          color: primaryGreen,
-                          size: 43,
-                        ),
-                      ),
-                      const SizedBox(height: 13),
-                      Text(
-                        name.isEmpty ? 'Field Worker' : name,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'FIELD WORKER',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
+          try {
+            final data = _extractProfile(snapshot.data);
+            return _buildProfile(data, user);
+          } catch (e) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Unable to read profile information: $e',
+                  textAlign: TextAlign.center,
                 ),
-
-                const SizedBox(height: 24),
-
-                // Personal Information
-                _buildProfileCard(
-                  title: 'Personal Information',
-                  children: [
-                    _profileTile(
-                      Icons.person_outline,
-                      'Full Name',
-                      name,
-                    ),
-                    _profileTile(
-                      Icons.email_outlined,
-                      'Email Address',
-                      email,
-                    ),
-                    _profileTile(
-                      Icons.phone_outlined,
-                      'Phone Number',
-                      phone,
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-
-                // Work Information
-                _buildProfileCard(
-                  title: 'Work Information',
-                  children: [
-                    _profileTile(
-                      Icons.work_outline,
-                      'Role',
-                      'Field Worker',
-                    ),
-                    _profileTile(
-                      Icons.location_city_outlined,
-                      'Municipality',
-                      municipality,
-                    ),
-                    _profileTile(
-                      Icons.location_on_outlined,
-                      'Ward',
-                      wardNumber.isEmpty
-                          ? ''
-                          : 'Ward $wardNumber',
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 25),
-
-                // Logout Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _logout(context),
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text(
-                      'Logout',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade700,
-                      side: BorderSide(
-                        color: Colors.red.shade200,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-              ],
-            ),
-          );
+              ),
+            );
+          }
         },
-      ),
-    );
-  }
-
-  Widget _buildProfileCard({
-    required String title,
-    required List<Widget> children,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(17),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: textColor,
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 15),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _profileTile(
-      IconData icon,
-      String title,
-      String value,
-      ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 17),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            icon,
-            color: primaryGreen,
-            size: 21,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value.isEmpty ? 'Not provided' : value,
-                  style: const TextStyle(
-                    color: textColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
