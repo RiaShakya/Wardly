@@ -62,6 +62,20 @@ async function getWorker(uid) {
 }
 
 // --------------------------------------------------
+// SAFE NOTIFICATION
+// --------------------------------------------------
+
+async function sendNotification(notificationData) {
+  if (!notificationData.recipientId) return;
+
+  try {
+    await createNotification(notificationData);
+  } catch (error) {
+    console.error('Notification error:', error);
+  }
+}
+
+// --------------------------------------------------
 // OFFICER: ASSIGN REPORT TO WORKER
 // POST /api/workers/assign
 // --------------------------------------------------
@@ -78,7 +92,6 @@ router.post('/assign', verifyToken, async (req, res) => {
     }
 
     const { reportId, workerId } = req.body;
-
     const id = Number(reportId);
 
     if (!Number.isInteger(id) || id <= 0 || !workerId) {
@@ -90,7 +103,6 @@ router.post('/assign', verifyToken, async (req, res) => {
 
     const pool = await connectDB();
 
-    // Find the report.
     const reportResult = await pool.request()
       .input('reportId', sql.BigInt, id)
       .query(`
@@ -108,7 +120,6 @@ router.post('/assign', verifyToken, async (req, res) => {
 
     const report = reportResult.recordset[0];
 
-    // Make sure the report belongs to this Officer's ward.
     if (
       String(report.Municipality).toLowerCase() !==
         String(officer.Municipality).toLowerCase() ||
@@ -127,7 +138,6 @@ router.post('/assign', verifyToken, async (req, res) => {
       });
     }
 
-    // Find the Worker.
     const worker = await getWorker(workerId);
 
     if (!worker) {
@@ -137,7 +147,6 @@ router.post('/assign', verifyToken, async (req, res) => {
       });
     }
 
-    // Worker must belong to the same municipality and ward.
     if (
       String(worker.Municipality).toLowerCase() !==
         String(officer.Municipality).toLowerCase() ||
@@ -145,18 +154,21 @@ router.post('/assign', verifyToken, async (req, res) => {
     ) {
       return res.status(403).json({
         success: false,
-        message: 'You can only assign tasks to Workers in your ward.',
+        message: 'You can only assign Workers in your ward.',
       });
     }
 
-    // Prevent another active task for the same report.
     const existingTask = await pool.request()
       .input('reportId', sql.BigInt, id)
       .query(`
         SELECT TOP 1 TaskID
         FROM WorkerTasks
         WHERE ReportID = @reportId
-          AND LOWER(Status) IN ('assigned', 'in progress')
+          AND Status IN (
+            'Assigned',
+            'In Progress',
+            'Completed - Awaiting Verification'
+          )
       `);
 
     if (existingTask.recordset.length > 0) {
@@ -166,13 +178,16 @@ router.post('/assign', verifyToken, async (req, res) => {
       });
     }
 
-    // Create the Worker task and update the report.
     const taskResult = await pool.request()
       .input('reportId', sql.BigInt, id)
       .input('workerId', sql.NVarChar(128), workerId)
       .input('officerId', sql.NVarChar(128), req.user.uid)
       .input('title', sql.NVarChar(200), report.Title)
-      .input('description', sql.NVarChar(sql.MAX), report.Description || '')
+      .input(
+        'description',
+        sql.NVarChar(sql.MAX),
+        report.Description || ''
+      )
       .input('location', sql.NVarChar(sql.MAX), report.Location)
       .query(`
         BEGIN TRANSACTION;
@@ -209,8 +224,7 @@ router.post('/assign', verifyToken, async (req, res) => {
         COMMIT TRANSACTION;
       `);
 
-    // Notify the Worker.
-    await createNotification({
+    await sendNotification({
       recipientId: workerId,
       title: 'New Task Assigned',
       message: `You have been assigned a new task: "${report.Title}".`,
@@ -218,12 +232,13 @@ router.post('/assign', verifyToken, async (req, res) => {
       relatedId: id,
     });
 
-    // Notify the Citizen.
-    if (String(report.Status) !== 'In Progress') {
-      await createNotification({
+    if (
+      String(report.Status).toLowerCase() !== 'in progress'
+    ) {
+      await sendNotification({
         recipientId: report.CitizenID,
         title: 'Work Has Started',
-        message: `A Worker has been assigned to your report "${report.Title}". Work is now in progress.`,
+        message: `A Worker has been assigned to your report "${report.Title}".`,
         type: 'REPORT_STATUS_UPDATED',
         relatedId: id,
       });
@@ -236,7 +251,7 @@ router.post('/assign', verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Assign Worker task error:', error.message);
+    console.error('Assign Worker task error:', error);
 
     return res.status(500).json({
       success: false,
@@ -246,7 +261,7 @@ router.post('/assign', verifyToken, async (req, res) => {
 });
 
 // --------------------------------------------------
-// WORKER: GET MY ASSIGNED TASKS
+// WORKER: GET MY TASKS
 // GET /api/workers/my-tasks
 // --------------------------------------------------
 
@@ -284,7 +299,7 @@ router.get('/my-tasks', verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Get Worker tasks error:', error.message);
+    console.error('Get Worker tasks error:', error);
 
     return res.status(500).json({
       success: false,
@@ -294,7 +309,7 @@ router.get('/my-tasks', verifyToken, async (req, res) => {
 });
 
 // --------------------------------------------------
-// WORKER: GET ONE TASK
+// WORKER: GET TASK DETAILS
 // GET /api/workers/task/:id
 // --------------------------------------------------
 
@@ -349,7 +364,7 @@ router.get('/task/:id', verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Get Worker task error:', error.message);
+    console.error('Get Worker task error:', error);
 
     return res.status(500).json({
       success: false,
@@ -375,7 +390,14 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     }
 
     const taskId = Number(req.params.id);
-    const { status, completionNotes, completionImageUrl } = req.body;
+
+    const {
+      status,
+      completionNotes,
+      completionImageUrl,
+    } = req.body;
+
+    const completedStatus = 'Completed - Awaiting Verification';
 
     if (!Number.isInteger(taskId) || taskId <= 0) {
       return res.status(400).json({
@@ -384,7 +406,7 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
       });
     }
 
-    if (!['In Progress', 'Completed'].includes(status)) {
+    if (!['In Progress', completedStatus].includes(status)) {
       return res.status(400).json({
         success: false,
         message: 'Invalid task status.',
@@ -392,7 +414,7 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     }
 
     if (
-      status === 'Completed' &&
+      status === completedStatus &&
       !String(completionNotes || '').trim() &&
       !String(completionImageUrl || '').trim()
     ) {
@@ -404,7 +426,6 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
 
     const pool = await connectDB();
 
-    // Only the Worker assigned to this task can update it.
     const taskResult = await pool.request()
       .input('taskId', sql.BigInt, taskId)
       .input('workerId', sql.NVarChar(128), req.user.uid)
@@ -429,10 +450,21 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
 
     const task = taskResult.recordset[0];
 
-    if (String(task.Status).toLowerCase() === 'completed') {
+    if (
+      String(task.Status).toLowerCase() ===
+        'completed - awaiting verification' ||
+      String(task.Status).toLowerCase() === 'verified'
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'This task has already been completed.',
+        message: 'This task has already been submitted for verification.',
+      });
+    }
+
+    if (String(task.Status).toLowerCase() === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'This task has been cancelled.',
       });
     }
 
@@ -457,7 +489,8 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
           CompletionNotes = @completionNotes,
           CompletionImageURL = @completionImageUrl,
           CompletedAt = CASE
-            WHEN @status = 'Completed' THEN SYSUTCDATETIME()
+            WHEN @status = 'Completed - Awaiting Verification'
+            THEN SYSUTCDATETIME()
             ELSE NULL
           END
         OUTPUT INSERTED.*
@@ -465,9 +498,15 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
           AND WorkerID = @workerId
       `);
 
-    // Notify Citizen when the task starts.
+    if (updateResult.recordset.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Task could not be updated.',
+      });
+    }
+
     if (status === 'In Progress') {
-      await createNotification({
+      await sendNotification({
         recipientId: task.CitizenID,
         title: 'Work Has Started',
         message: `Work on your report "${task.ReportTitle}" has started.`,
@@ -476,19 +515,16 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
       });
     }
 
-    // Notify Officer and Citizen when work is completed.
-    if (status === 'Completed') {
-      if (task.AssignedBy) {
-        await createNotification({
-          recipientId: task.AssignedBy,
-          title: 'Worker Task Completed',
-          message: `The Worker has completed the task "${task.Title}". Please verify the work.`,
-          type: 'TASK_COMPLETED',
-          relatedId: task.ReportID,
-        });
-      }
+    if (status === completedStatus) {
+      await sendNotification({
+        recipientId: task.AssignedBy,
+        title: 'Worker Task Completed',
+        message: `The Worker has completed "${task.Title}". Please verify the work.`,
+        type: 'TASK_COMPLETED',
+        relatedId: task.ReportID,
+      });
 
-      await createNotification({
+      await sendNotification({
         recipientId: task.CitizenID,
         title: 'Work Completed - Awaiting Verification',
         message: `Work on your report "${task.ReportTitle}" has been completed and is awaiting Officer verification.`,
@@ -504,11 +540,12 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Update Worker task error:', error.message);
+    console.error('WORKER TASK UPDATE ERROR:', error);
 
     return res.status(500).json({
       success: false,
       message: 'Unable to update the Worker task.',
+      error: error.message,
     });
   }
 });
@@ -579,6 +616,8 @@ router.get('/team', verifyToken, async (req, res) => {
     });
   }
 });
+
+module.exports = router;
 
 
 // ASSIGN A WORKER TO THE LOGGED-IN OFFICER
@@ -732,10 +771,8 @@ router.delete('/team/:workerId', verifyToken, async (req, res) => {
   }
 });
 
-module.exports = router;
-
 // --------------------------------------------------
-// OFFICER: GET WORKERS IN THEIR WARD
+// OFFICER: GET AVAILABLE WORKERS
 // GET /api/workers/available
 // --------------------------------------------------
 
@@ -784,7 +821,7 @@ router.get('/available', verifyToken, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Get available Workers error:', error.message);
+    console.error('Get available Workers error:', error);
 
     return res.status(500).json({
       success: false,

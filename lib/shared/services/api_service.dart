@@ -1,5 +1,6 @@
 
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -499,6 +500,7 @@ class ApiService {
   }
 
   // Update Worker task status and completion information.
+
   static Future<Map<String, dynamic>> updateWorkerTaskStatus({
     required int taskId,
     required String status,
@@ -507,26 +509,54 @@ class ApiService {
   }) async {
     final headers = await _headers();
 
+    final url = Uri.parse(
+      '$baseUrl/api/workers/task/$taskId/status',
+    );
+
     final response = await http.put(
-      Uri.parse('$baseUrl/api/workers/task/$taskId/status'),
+      url,
       headers: headers,
       body: jsonEncode({
         'status': status,
         'completionNotes': completionNotes,
-        'completionImageURL': completionImageUrl,
+        'completionImageUrl': completionImageUrl,
       }),
     );
 
-    final data = jsonDecode(response.body);
+    // TEMPORARY DEBUGGING
+    debugPrint('========== WORKER TASK UPDATE ==========');
+    debugPrint('URL: $url');
+    debugPrint('Task ID: $taskId');
+    debugPrint('Status sent: $status');
+    debugPrint('HTTP Status: ${response.statusCode}');
+    debugPrint('Response: ${response.body}');
+    debugPrint('========================================');
 
-    if (response.statusCode == 200 && data['success'] == true) {
-      return Map<String, dynamic>.from(data['task']);
+    final dynamic decoded;
+
+    try {
+      decoded = jsonDecode(response.body);
+    } catch (_) {
+      throw Exception(
+        'Server returned an invalid response: ${response.body}',
+      );
     }
 
+    if (decoded is Map &&
+        response.statusCode == 200 &&
+        decoded['success'] == true) {
+      return Map<String, dynamic>.from(decoded['task']);
+    }
+
+    final message = decoded is Map
+        ? decoded['message']?.toString()
+        : null;
+
     throw Exception(
-      data['message'] ?? 'Unable to update the Worker task.',
+      message ?? 'HTTP ${response.statusCode}: ${response.body}',
     );
   }
+
 
 
 // GET PUBLISHED NOTICES FOR THE LOGGED-IN CITIZEN

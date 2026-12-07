@@ -1,6 +1,7 @@
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../auth/register_screen.dart';
 
 import '../../shared/services/api_service.dart';
 import '../screens/citizen_home_screen.dart';
@@ -481,7 +482,41 @@ class _CitizenLoginScreenState extends State<CitizenLoginScreen> {
                           ),
 
                           const SizedBox(height: 28),
+                          // REGISTER BUTTON
+                          Center(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Text(
+                                  "Don't have an account?",
+                                  style: TextStyle(
+                                    color: Colors.black54,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => const RegisterScreen(),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text(
+                                    'Register Now',
+                                    style: TextStyle(
+                                      color: primaryGreen,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
 
+                          const SizedBox(height: 12),
                           // CITIZEN ACCESS NOTE
                           Center(
                             child: Column(
@@ -501,16 +536,7 @@ class _CitizenLoginScreenState extends State<CitizenLoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 5),
-                                const Text(
-                                  'New to Wardly? Register to access '
-                                      'your ward services.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.black54,
-                                    height: 1.5,
-                                  ),
-                                ),
+
                                 const SizedBox(height: 23),
                                 const Text(
                                   'English  •  नेपाली',

@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../../shared/services/api_service.dart';
+import '../../shared/models/worker_task_model.dart';
 import 'task_details_screen.dart';
 
 class WorkerAssignedTasksScreen extends StatefulWidget {
@@ -20,60 +22,91 @@ class _WorkerAssignedTasksScreenState
 
   String selectedFilter = 'All';
 
-  final List<Map<String, String>> tasks = [
-    {
-      'title': 'Street Cleaning',
-      'category': 'Sanitation',
-      'location': 'Ward 1, Main Road',
-      'status': 'Pending',
-      'description':
-      'Clean the roadside area and remove collected waste.',
-    },
-    {
-      'title': 'Streetlight Repair',
-      'category': 'Maintenance',
-      'location': 'Ward 1, Community Road',
-      'status': 'In Progress',
-      'description':
-      'Inspect and repair the damaged streetlight.',
-    },
-    {
-      'title': 'Drainage Cleaning',
-      'category': 'Drainage',
-      'location': 'Ward 1, Local Area',
-      'status': 'Completed',
-      'description':
-      'Clean the blocked drainage system.',
-    },
-  ];
+  late Future<List<WorkerTaskModel>> _tasksFuture;
 
-  List<Map<String, String>> get filteredTasks {
-    if (selectedFilter == 'All') return tasks;
-
-    return tasks
-        .where((task) => task['status'] == selectedFilter)
-        .toList();
+  @override
+  void initState() {
+    super.initState();
+    _loadTasks();
   }
 
-  void _openTaskDetails(Map<String, String> task) {
+  void _loadTasks() {
+    _tasksFuture = _fetchTasks();
+  }
+
+  Future<List<WorkerTaskModel>> _fetchTasks() async {
+    final result = await ApiService.getMyWorkerTasks();
+
+    return result.map((item) {
+      return WorkerTaskModel.fromJson(
+        Map<String, dynamic>.from(item),
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshTasks() async {
+    final future = _fetchTasks();
+
+    setState(() {
+      _tasksFuture = future;
+    });
+
+    await future;
+  }
+
+  List<WorkerTaskModel> _filterTasks(
+      List<WorkerTaskModel> tasks) {
+    switch (selectedFilter) {
+      case 'All':
+        return tasks;
+
+      case 'Pending':
+        return tasks
+            .where((task) => task.status.toLowerCase() == 'assigned')
+            .toList();
+
+      case 'In Progress':
+        return tasks
+            .where((task) => task.status.toLowerCase() == 'in progress')
+            .toList();
+
+      case 'Completed':
+        return tasks.where((task) {
+          final status = task.status.toLowerCase();
+
+          return status == 'completed' ||
+              status == 'completed - awaiting verification' ||
+              status == 'verified';
+        }).toList();
+
+      default:
+        return tasks;
+    }
+  }
+
+  void _openTaskDetails(WorkerTaskModel task) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => WorkerTaskDetailsScreen(
-          title: task['title'] ?? '',
-          category: task['category'] ?? '',
-          location: task['location'] ?? '',
-          status: task['status'] ?? 'Pending',
-          description: task['description'] ?? '',
+          taskId: task.taskId,
+          title: task.title,
+          category: task.category ?? 'General',
+          location: task.location ?? 'Not specified',
+          status: task.status,
+          description: task.description ?? '',
         ),
       ),
-    );
+    ).then((_) {
+      if (mounted) {
+        _loadTasks();
+        setState(() {});
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final displayedTasks = filteredTasks;
-
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
@@ -91,126 +124,190 @@ class _WorkerAssignedTasksScreenState
         iconTheme: const IconThemeData(color: textColor),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'TASK MANAGEMENT',
-                style: TextStyle(
+        child: FutureBuilder<List<WorkerTaskModel>>(
+          future: _tasksFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                child: CircularProgressIndicator(
                   color: primaryGreen,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.1,
                 ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Your assigned work',
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                'View and manage community tasks assigned to you.',
-                style: TextStyle(
-                  color: Colors.grey.shade600,
-                  fontSize: 13,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 22),
+              );
+            }
 
-              // Task filters
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _buildFilterChip('All'),
-                    _buildFilterChip('Pending'),
-                    _buildFilterChip('In Progress'),
-                    _buildFilterChip('Completed'),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 22),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'TASK LIST',
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                    ),
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(25),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: Colors.red,
+                        size: 42,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Unable to load assigned tasks.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        snapshot.error.toString(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                      ElevatedButton(
+                        onPressed: () {
+                          setState(() {
+                            _loadTasks();
+                          });
+                        },
+                        child: const Text('Try Again'),
+                      ),
+                    ],
                   ),
-                  Text(
-                    '${displayedTasks.length} tasks',
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 14),
-
-              if (displayedTasks.isEmpty)
-                _buildEmptyState()
-              else
-                ...displayedTasks.map(
-                      (task) => _buildTaskCard(task),
                 ),
+              );
+            }
 
-              const SizedBox(height: 20),
+            final tasks = snapshot.data ?? [];
+            final displayedTasks = _filterTasks(tasks);
 
-              // Reminder
-              Container(
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF4EE),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Row(
+            return RefreshIndicator(
+              color: primaryGreen,
+              onRefresh: _refreshTasks,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.info_outline,
-                      color: darkGreen,
-                      size: 21,
+                    const Text(
+                      'TASK MANAGEMENT',
+                      style: TextStyle(
+                        color: primaryGreen,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                      ),
                     ),
-                    SizedBox(width: 11),
-                    Expanded(
-                      child: Text(
-                        'Remember to update your task status after completing your assigned work.',
-                        style: TextStyle(
-                          color: darkGreen,
-                          fontSize: 12,
-                          height: 1.5,
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Your assigned work',
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'View and manage community tasks assigned to you.',
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _buildFilterChip('All'),
+                          _buildFilterChip('Pending'),
+                          _buildFilterChip('In Progress'),
+                          _buildFilterChip('Completed'),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    Row(
+                      mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'TASK LIST',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
                         ),
+                        Text(
+                          '${displayedTasks.length} tasks',
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    if (displayedTasks.isEmpty)
+                      _buildEmptyState()
+                    else
+                      ...displayedTasks.map(
+                            (task) => _buildTaskCard(task),
+                      ),
+
+                    const SizedBox(height: 20),
+
+                    Container(
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF4EE),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            color: darkGreen,
+                            size: 21,
+                          ),
+                          SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              'Remember to update your task status after completing your assigned work.',
+                              style: TextStyle(
+                                color: darkGreen,
+                                fontSize: 12,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
   Widget _buildFilterChip(String label) {
-    final bool isSelected = selectedFilter == label;
+    final isSelected = selectedFilter == label;
 
     return Padding(
       padding: const EdgeInsets.only(right: 9),
@@ -249,14 +346,14 @@ class _WorkerAssignedTasksScreenState
     );
   }
 
-  Widget _buildTaskCard(Map<String, String> task) {
-    final status = task['status'] ?? 'Pending';
+  Widget _buildTaskCard(WorkerTaskModel task) {
+    final status = task.status;
 
     Color statusColor;
 
-    if (status == 'Completed') {
+    if (task.isCompleted) {
       statusColor = primaryGreen;
-    } else if (status == 'In Progress') {
+    } else if (task.isInProgress) {
       statusColor = const Color(0xFF3985C8);
     } else {
       statusColor = const Color(0xFFE2A02D);
@@ -290,7 +387,7 @@ class _WorkerAssignedTasksScreenState
                   children: [
                     Expanded(
                       child: Text(
-                        task['title'] ?? '',
+                        task.title,
                         style: const TextStyle(
                           color: textColor,
                           fontSize: 15,
@@ -320,7 +417,7 @@ class _WorkerAssignedTasksScreenState
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  task['description'] ?? '',
+                  task.description ?? '',
                   style: TextStyle(
                     color: Colors.grey.shade600,
                     fontSize: 12,
@@ -337,7 +434,7 @@ class _WorkerAssignedTasksScreenState
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      task['category'] ?? '',
+                      task.category ?? 'General',
                       style: TextStyle(
                         color: Colors.grey.shade600,
                         fontSize: 11,
@@ -352,7 +449,7 @@ class _WorkerAssignedTasksScreenState
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        task['location'] ?? '',
+                        task.location ?? 'Not specified',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.grey.shade600,

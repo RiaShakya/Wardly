@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'update_task_screen.dart';
 
 class WorkerTaskDetailsScreen extends StatefulWidget {
+  final int taskId;
   final String title;
   final String category;
   final String location;
@@ -12,6 +13,7 @@ class WorkerTaskDetailsScreen extends StatefulWidget {
 
   const WorkerTaskDetailsScreen({
     super.key,
+    required this.taskId,
     required this.title,
     required this.category,
     required this.location,
@@ -55,6 +57,7 @@ class _WorkerTaskDetailsScreenState
       context,
       MaterialPageRoute(
         builder: (context) => WorkerUpdateTaskScreen(
+          taskId: widget.taskId,
           taskTitle: widget.title,
           currentStatus: currentStatus,
         ),
@@ -70,7 +73,7 @@ class _WorkerTaskDetailsScreenState
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Task status updated successfully.'),
+          content: Text('Task updated successfully.'),
         ),
       );
     }
@@ -109,9 +112,7 @@ class _WorkerTaskDetailsScreenState
                   letterSpacing: 1.1,
                 ),
               ),
-
               const SizedBox(height: 10),
-
               Text(
                 widget.title,
                 style: const TextStyle(
@@ -120,10 +121,8 @@ class _WorkerTaskDetailsScreenState
                   fontWeight: FontWeight.bold,
                 ),
               ),
-
               const SizedBox(height: 15),
 
-              // Status
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 13,
@@ -145,7 +144,6 @@ class _WorkerTaskDetailsScreenState
 
               const SizedBox(height: 25),
 
-              // Description card
               _buildSectionCard(
                 title: 'Task Description',
                 icon: Icons.description_outlined,
@@ -161,7 +159,6 @@ class _WorkerTaskDetailsScreenState
 
               const SizedBox(height: 16),
 
-              // Information card
               _buildSectionCard(
                 title: 'Task Information',
                 icon: Icons.assignment_outlined,
@@ -190,7 +187,6 @@ class _WorkerTaskDetailsScreenState
 
               const SizedBox(height: 16),
 
-              // Work instructions
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -209,8 +205,8 @@ class _WorkerTaskDetailsScreenState
                     Expanded(
                       child: Text(
                         'Complete the assigned work carefully. '
-                            'Update the task status and upload photos '
-                            'as proof when the work is finished.',
+                            'Update the task status and provide work notes. '
+                            'Upload photos as proof when photo uploading is connected.',
                         style: TextStyle(
                           color: darkGreen,
                           fontSize: 12,
@@ -224,12 +220,13 @@ class _WorkerTaskDetailsScreenState
 
               const SizedBox(height: 25),
 
-              // Update button
               SizedBox(
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton.icon(
-                  onPressed: _openUpdateScreen,
+                  onPressed: currentStatus.toLowerCase() == 'completed'
+                      ? null
+                      : _openUpdateScreen,
                   icon: const Icon(Icons.edit_outlined),
                   label: const Text(
                     'Update Task Progress',
@@ -241,6 +238,7 @@ class _WorkerTaskDetailsScreenState
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primaryGreen,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.grey.shade400,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(13),
