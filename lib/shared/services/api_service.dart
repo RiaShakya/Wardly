@@ -1214,4 +1214,105 @@ class ApiService {
     );
   }
 
+
+// ==========================================
+// ADMIN NOTICE MANAGEMENT
+// ==========================================
+
+  static Future<List<dynamic>> getAdminNotices() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notices/admin'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<dynamic>.from(data['notices'] ?? []);
+    }
+
+    throw Exception(data['message'] ?? 'Unable to retrieve notices.');
+  }
+
+  static Future<void> createAdminNotice({
+    required String title,
+    required String message,
+    required String municipality,
+    String? wardNumber,
+    required bool published,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/notices/admin'),
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'title': title,
+        'message': message,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+        'published': published,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Unable to create notice.');
+    }
+  }
+
+  static Future<void> updateAdminNotice({
+    required int noticeId,
+    required String title,
+    required String message,
+    required String municipality,
+    String? wardNumber,
+    required bool published,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/notices/admin/$noticeId'),
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'title': title,
+        'message': message,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+        'published': published,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Unable to update notice.');
+    }
+  }
+
+  static Future<void> deleteAdminNotice(int noticeId) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/notices/admin/$noticeId'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Unable to delete notice.');
+    }
+  }
+
+
 }

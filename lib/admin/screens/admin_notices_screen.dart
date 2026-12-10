@@ -1,7 +1,6 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 
 const Color emerald = Color(0xFF087F5B);
 const Color darkGreen = Color(0xFF102E25);
@@ -11,34 +10,88 @@ class AdminNoticesScreen extends StatefulWidget {
   const AdminNoticesScreen({super.key});
 
   @override
-  State<AdminNoticesScreen> createState() =>
-      _AdminNoticesScreenState();
+  State<AdminNoticesScreen> createState() => _AdminNoticesScreenState();
+}
+
+class _NoticePageData {
+  final List<dynamic> notices;
+  final List<dynamic> municipalities;
+
+  const _NoticePageData({
+    required this.notices,
+    required this.municipalities,
+  });
 }
 
 class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  Future<_NoticePageData>? dataFuture;
 
   String selectedMunicipality = 'all';
   String selectedWard = 'all';
   String searchText = '';
 
-  String formatDate(dynamic value) {
-    if (value is Timestamp) {
-      final date = value.toDate();
-      return '${date.day}/${date.month}/${date.year}';
-    }
-
-    if (value is DateTime) {
-      return '${value.day}/${value.month}/${value.year}';
-    }
-
-    return 'Not specified';
+  @override
+  void initState() {
+    super.initState();
+    dataFuture = _loadData();
   }
 
-  InputDecoration _inputDecoration(
-      String label,
-      IconData icon,
-      ) {
+  Future<_NoticePageData> _loadData() async {
+    final results = await Future.wait([
+      ApiService.getAdminNotices(),
+      ApiService.getAdminMunicipalities(),
+    ]);
+
+    return _NoticePageData(
+      notices: results[0] as List<dynamic>,
+      municipalities: results[1] as List<dynamic>,
+    );
+  }
+
+  void _refreshData() {
+    setState(() {
+      dataFuture = _loadData();
+    });
+  }
+
+  List<String> _readWards(dynamic municipality) {
+    if (municipality is! Map) return [];
+
+    final rawWards = municipality['wards'];
+
+    if (rawWards is! List) return [];
+
+    return rawWards.map((ward) => ward.toString()).toList();
+  }
+
+  String _dateValue(dynamic value) {
+    if (value == null) return 'Not specified';
+
+    try {
+      final date = value is DateTime
+          ? value
+          : DateTime.parse(value.toString()).toLocal();
+
+      return '${date.day}/${date.month}/${date.year}';
+    } catch (_) {
+      return 'Not specified';
+    }
+  }
+
+  String _text(dynamic value, [String fallback = '']) {
+    if (value == null) return fallback;
+    return value.toString();
+  }
+
+  bool _isPublished(Map<String, dynamic> data) {
+    final value = data['Published'];
+
+    return value == true ||
+        value == 1 ||
+        value.toString().toLowerCase() == 'true';
+  }
+
+  InputDecoration _inputDecoration(String label, IconData icon) {
     return InputDecoration(
       labelText: label,
       prefixIcon: Icon(icon, color: emerald),
@@ -67,73 +120,96 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
       String label,
       IconData icon, {
         int maxLines = 1,
-        bool required = true,
       }) {
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
       decoration: _inputDecoration(label, icon),
-      validator: required
-          ? (value) {
+      validator: (value) {
         if (value == null || value.trim().isEmpty) {
           return '$label is required';
         }
         return null;
-      }
-          : null,
+      },
     );
   }
 
+
   Future<void> _showNoticeForm({
-    String? documentId,
+    int? noticeId,
     Map<String, dynamic>? existingData,
   }) async {
-    final bool isEditing = documentId != null;
+    final bool isEditing = noticeId != null;
 
-    final titleController = TextEditingController(
-      text: existingData?['title'] ?? '',
-    );
-
-    final categoryController = TextEditingController(
-      text: existingData?['category'] ?? '',
-    );
-
-    final descriptionController = TextEditingController(
-      text: existingData?['description'] ?? '',
-    );
-
-    final imageController = TextEditingController(
-      text: existingData?['imageUrl'] ?? '',
-    );
-
-    final documentUrlController = TextEditingController(
-      text: existingData?['documentUrl'] ?? '',
-    );
-
-    final documentNameController = TextEditingController(
-      text: existingData?['documentName'] ?? '',
-    );
-
-    String? municipality =
-    existingData?['municipality']?.toString();
-
-    String? ward =
-    existingData?['wardNumber']?.toString();
-
-    String status =
-        existingData?['status']?.toString() ?? 'published';
-
-    final formKey = GlobalKey<FormState>();
-
-    bool isSaving = false;
+    List<dynamic> municipalities;
 
     try {
-      await showDialog(
+      municipalities = await ApiService.getAdminMunicipalities();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to load municipalities: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+
+    final titleController = TextEditingController(
+      text: _text(existingData?['Title']),
+    );
+
+    final messageController = TextEditingController(
+      text: _text(existingData?['Message']),
+    );
+
+    String? municipality = existingData?['Municipality']?.toString();
+    String? ward = existingData?['WardNumber']?.toString();
+
+    bool published =
+    existingData == null ? true : _isPublished(existingData);
+
+    final formKey = GlobalKey<FormState>();
+    bool isSaving = false;
+
+    final municipalityExists = municipalities.any(
+          (item) =>
+      item is Map &&
+          item['name']?.toString() == municipality,
+    );
+
+    if (!municipalityExists) {
+      municipality = null;
+      ward = null;
+    }
+
+    bool? saved;
+
+    try {
+      saved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) {
           return StatefulBuilder(
             builder: (context, setDialogState) {
+              final selectedMunicipalityData =
+              municipalities.where((item) {
+                return item is Map &&
+                    item['name']?.toString() == municipality;
+              }).toList();
+
+              final wards = selectedMunicipalityData.isNotEmpty
+                  ? _readWards(selectedMunicipalityData.first)
+                  : <String>[];
+
+              if (ward != null && !wards.contains(ward)) {
+                ward = null;
+              }
+
               return AlertDialog(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
@@ -161,179 +237,78 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                           const SizedBox(height: 12),
 
                           _textField(
-                            categoryController,
-                            'Category',
-                            Icons.category_outlined,
-                          ),
-                          const SizedBox(height: 12),
-
-                          _textField(
-                            descriptionController,
-                            'Description',
+                            messageController,
+                            'Notice Message',
                             Icons.description_outlined,
-                            maxLines: 4,
-                          ),
-                          const SizedBox(height: 12),
-
-                          StreamBuilder<
-                              QuerySnapshot<Map<String, dynamic>>>(
-                            stream: _firestore
-                                .collection('municipalities')
-                                .orderBy('name')
-                                .snapshots(),
-                            builder: (context, snapshot) {
-                              if (snapshot.hasError) {
-                                return const Text(
-                                  'Unable to load municipalities.',
-                                  style: TextStyle(color: Colors.red),
-                                );
-                              }
-
-                              if (!snapshot.hasData) {
-                                return const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: CircularProgressIndicator(),
-                                );
-                              }
-
-                              final municipalities =
-                                  snapshot.data!.docs;
-
-                              final selectedExists =
-                              municipalities.any(
-                                    (doc) =>
-                                doc.data()['name']?.toString() ==
-                                    municipality,
-                              );
-
-                              if (!selectedExists) {
-                                municipality = null;
-                                ward = null;
-                              }
-
-                              List<String> wards = [];
-
-                              if (municipality != null) {
-                                final selectedDoc =
-                                municipalities.firstWhere(
-                                      (doc) =>
-                                  doc.data()['name']?.toString() ==
-                                      municipality,
-                                );
-
-                                final rawWards =
-                                    selectedDoc.data()['wards'] as List? ??
-                                        [];
-
-                                wards = rawWards
-                                    .map((e) => e.toString())
-                                    .toList();
-                              }
-
-                              return Column(
-                                children: [
-                                  DropdownButtonFormField<String>(
-                                    key: ValueKey(
-                                      'municipality_$municipality',
-                                    ),
-                                    initialValue: municipality,
-                                    isExpanded: true,
-                                    decoration: _inputDecoration(
-                                      'Municipality',
-                                      Icons.location_city,
-                                    ),
-                                    items: municipalities.map((doc) {
-                                      final name = doc
-                                          .data()['name']
-                                          ?.toString() ??
-                                          '';
-
-                                      return DropdownMenuItem<String>(
-                                        value: name,
-                                        child: Text(name),
-                                      );
-                                    }).toList(),
-                                    onChanged: (value) {
-                                      setDialogState(() {
-                                        municipality = value;
-                                        ward = null;
-                                      });
-                                    },
-                                    validator: (value) {
-                                      if (value == null ||
-                                          value.isEmpty) {
-                                        return 'Select a municipality';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-
-                                  DropdownButtonFormField<String>(
-                                    key: ValueKey(
-                                      'ward_${municipality}_$ward',
-                                    ),
-                                    initialValue:
-                                    wards.contains(ward) ? ward : null,
-                                    isExpanded: true,
-                                    decoration: _inputDecoration(
-                                      'Ward',
-                                      Icons.pin_drop_outlined,
-                                    ),
-                                    items: wards.map((value) {
-                                      return DropdownMenuItem<String>(
-                                        value: value,
-                                        child: Text('Ward $value'),
-                                      );
-                                    }).toList(),
-                                    onChanged: municipality == null
-                                        ? null
-                                        : (value) {
-                                      setDialogState(() {
-                                        ward = value;
-                                      });
-                                    },
-                                    validator: (value) {
-                                      if (value == null ||
-                                          value.isEmpty) {
-                                        return 'Select a ward';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-
-                          const SizedBox(height: 12),
-
-                          _textField(
-                            imageController,
-                            'Image URL (Optional)',
-                            Icons.image_outlined,
-                            required: false,
-                          ),
-                          const SizedBox(height: 12),
-
-                          _textField(
-                            documentUrlController,
-                            'Document URL (Optional)',
-                            Icons.attach_file,
-                            required: false,
-                          ),
-                          const SizedBox(height: 12),
-
-                          _textField(
-                            documentNameController,
-                            'Document Name (Optional)',
-                            Icons.description,
-                            required: false,
+                            maxLines: 5,
                           ),
                           const SizedBox(height: 12),
 
                           DropdownButtonFormField<String>(
-                            initialValue: status,
+                            initialValue: municipality,
+                            isExpanded: true,
+                            decoration: _inputDecoration(
+                              'Municipality',
+                              Icons.location_city,
+                            ),
+                            items: municipalities.map((item) {
+                              final name =
+                                  item['name']?.toString() ?? '';
+
+                              return DropdownMenuItem<String>(
+                                value: name,
+                                child: Text(
+                                  name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (value) {
+                              setDialogState(() {
+                                municipality = value;
+                                ward = null;
+                              });
+                            },
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Select a municipality';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+
+                          DropdownButtonFormField<String>(
+                            initialValue: ward ?? 'all',
+                            isExpanded: true,
+                            decoration: _inputDecoration(
+                              'Ward',
+                              Icons.pin_drop_outlined,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: 'all',
+                                child: Text('All Wards'),
+                              ),
+                              ...wards.map((value) {
+                                return DropdownMenuItem<String>(
+                                  value: value,
+                                  child: Text('Ward $value'),
+                                );
+                              }),
+                            ],
+                            onChanged: municipality == null
+                                ? null
+                                : (value) {
+                              setDialogState(() {
+                                ward = value == 'all' ? null : value;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+
+                          DropdownButtonFormField<bool>(
+                            initialValue: published,
                             isExpanded: true,
                             decoration: _inputDecoration(
                               'Publication Status',
@@ -341,18 +316,18 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                             ),
                             items: const [
                               DropdownMenuItem(
-                                value: 'published',
+                                value: true,
                                 child: Text('Published'),
                               ),
                               DropdownMenuItem(
-                                value: 'draft',
+                                value: false,
                                 child: Text('Draft'),
                               ),
                             ],
                             onChanged: (value) {
                               if (value != null) {
                                 setDialogState(() {
-                                  status = value;
+                                  published = value;
                                 });
                               }
                             },
@@ -366,7 +341,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                   TextButton(
                     onPressed: isSaving
                         ? null
-                        : () => Navigator.pop(dialogContext),
+                        : () => Navigator.pop(dialogContext, false),
                     child: const Text('Cancel'),
                   ),
                   ElevatedButton(
@@ -386,87 +361,36 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                       });
 
                       try {
-                        final user =
-                            FirebaseAuth.instance.currentUser;
-
-                        if (user == null) {
-                          throw Exception(
-                            'Admin is not signed in.',
-                          );
-                        }
-
-                        final now = Timestamp.now();
-
-                        final noticeData =
-                        <String, dynamic>{
-                          'title': titleController.text.trim(),
-                          'category':
-                          categoryController.text.trim(),
-                          'description':
-                          descriptionController.text.trim(),
-                          'municipality': municipality,
-                          'wardNumber': ward,
-                          'status': status,
-                          'imageUrl':
-                          imageController.text.trim(),
-                          'documentUrl':
-                          documentUrlController.text.trim(),
-                          'documentName':
-                          documentNameController.text.trim(),
-                          'updatedAt':
-                          FieldValue.serverTimestamp(),
-                        };
-
-                        if (!isEditing) {
-                          noticeData['createdBy'] = user.uid;
-                          noticeData['createdAt'] =
-                              FieldValue.serverTimestamp();
-                        }
-
-                        final wasPublished =
-                            existingData?['status'] == 'published';
-
-                        if (!isEditing ||
-                            (status == 'published' &&
-                                !wasPublished)) {
-                          noticeData['publicationDate'] = now;
-                        }
-
                         if (isEditing) {
-                          await _firestore
-                              .collection('notices')
-                              .doc(documentId)
-                              .update(noticeData);
+                          await ApiService.updateAdminNotice(
+                            noticeId: noticeId!,
+                            title: titleController.text.trim(),
+                            message: messageController.text.trim(),
+                            municipality: municipality!,
+                            wardNumber: ward,
+                            published: published,
+                          );
                         } else {
-                          await _firestore
-                              .collection('notices')
-                              .add(noticeData);
+                          await ApiService.createAdminNotice(
+                            title: titleController.text.trim(),
+                            message: messageController.text.trim(),
+                            municipality: municipality!,
+                            wardNumber: ward,
+                            published: published,
+                          );
                         }
 
                         if (!dialogContext.mounted) return;
 
-                        Navigator.pop(dialogContext);
-
-                        if (!mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              isEditing
-                                  ? 'Notice updated successfully.'
-                                  : 'Notice created successfully.',
-                            ),
-                            backgroundColor: emerald,
-                          ),
-                        );
+                        Navigator.pop(dialogContext, true);
                       } catch (e) {
+                        if (!dialogContext.mounted) return;
+
                         setDialogState(() {
                           isSaving = false;
                         });
 
-                        if (!mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
                           SnackBar(
                             content: Text('Error: $e'),
                             backgroundColor: Colors.red,
@@ -495,18 +419,28 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
       );
     } finally {
       titleController.dispose();
-      categoryController.dispose();
-      descriptionController.dispose();
-      imageController.dispose();
-      documentUrlController.dispose();
-      documentNameController.dispose();
+      messageController.dispose();
+    }
+
+    // Refresh only after the dialog has completely closed.
+    if (saved == true && mounted) {
+      _refreshData();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEditing
+                ? 'Notice updated successfully.'
+                : 'Notice created successfully.',
+          ),
+          backgroundColor: emerald,
+        ),
+      );
     }
   }
 
-  Future<void> _deleteNotice(
-      String id,
-      String title,
-      ) async {
+
+  Future<void> _deleteNotice(int id, String title) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -517,8 +451,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
@@ -526,8 +459,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () =>
-                  Navigator.pop(dialogContext, true),
+              onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text('Delete'),
             ),
           ],
@@ -538,12 +470,11 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
     if (confirmed != true) return;
 
     try {
-      await _firestore
-          .collection('notices')
-          .doc(id)
-          .delete();
+      await ApiService.deleteAdminNotice(id);
 
       if (!mounted) return;
+
+      _refreshData();
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -602,10 +533,9 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
     );
   }
 
-  Widget _info(
-      IconData icon,
-      String value,
-      ) {
+  Widget _info(IconData icon, String value) {
+    if (value.isEmpty) return const SizedBox.shrink();
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -623,25 +553,16 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
   }
 
   Widget _noticeCard(
-      String id,
       Map<String, dynamic> data,
       ) {
-    final title =
-        data['title']?.toString() ?? 'Untitled Notice';
+    final id = int.tryParse(data['NoticeID'].toString()) ?? 0;
 
-    final category =
-        data['category']?.toString() ?? 'General';
+    final title = _text(data['Title'], 'Untitled Notice');
+    final municipality = _text(data['Municipality']);
+    final ward = _text(data['WardNumber']);
+    final message = _text(data['Message']);
 
-    final municipality =
-        data['municipality']?.toString() ?? '';
-
-    final ward =
-        data['wardNumber']?.toString() ?? '';
-
-    final status =
-        data['status']?.toString().toLowerCase() ?? 'published';
-
-    final published = status == 'published';
+    final published = _isPublished(data);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 13),
@@ -683,7 +604,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      category,
+                      municipality,
                       style: TextStyle(
                         color: Colors.grey.shade600,
                         fontSize: 12,
@@ -696,7 +617,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                 onSelected: (value) {
                   if (value == 'edit') {
                     _showNoticeForm(
-                      documentId: id,
+                      noticeId: id,
                       existingData: data,
                     );
                   } else if (value == 'delete') {
@@ -734,7 +655,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            data['description']?.toString() ?? '',
+            message,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -748,10 +669,13 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
             runSpacing: 8,
             children: [
               _info(Icons.location_city, municipality),
-              _info(Icons.location_on_outlined, 'Ward $ward'),
+              _info(
+                Icons.location_on_outlined,
+                ward.isEmpty ? 'All Wards' : 'Ward $ward',
+              ),
               _info(
                 Icons.calendar_today_outlined,
-                formatDate(data['publicationDate']),
+                _dateValue(data['CreatedAt']),
               ),
             ],
           ),
@@ -799,9 +723,9 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
     );
   }
 
-  void _showNoticeDetails(
-      Map<String, dynamic> data,
-      ) {
+  void _showNoticeDetails(Map<String, dynamic> data) {
+    final published = _isPublished(data);
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -830,22 +754,28 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _detail('Title', data['title']),
-                  _detail('Category', data['category']),
-                  _detail('Description', data['description']),
-                  _detail('Municipality', data['municipality']),
-                  _detail('Ward', data['wardNumber']),
+                  _detail('Notice ID', data['NoticeID']),
+                  _detail('Title', data['Title']),
+                  _detail('Message', data['Message']),
+                  _detail('Municipality', data['Municipality']),
+                  _detail(
+                    'Ward',
+                    data['WardNumber'] == null
+                        ? 'All Wards'
+                        : 'Ward ${data['WardNumber']}',
+                  ),
                   _detail(
                     'Status',
-                    data['status'] ?? 'Published',
+                    published ? 'Published' : 'Draft',
                   ),
                   _detail(
-                    'Publication Date',
-                    formatDate(data['publicationDate']),
+                    'Created By',
+                    data['CreatedBy'],
                   ),
-                  _detail('Image URL', data['imageUrl']),
-                  _detail('Document Name', data['documentName']),
-                  _detail('Document URL', data['documentUrl']),
+                  _detail(
+                    'Created Date',
+                    _dateValue(data['CreatedAt']),
+                  ),
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
@@ -867,10 +797,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
     );
   }
 
-  Widget _detail(
-      String label,
-      dynamic value,
-      ) {
+  Widget _detail(String label, dynamic value) {
     if (value == null || value.toString().trim().isEmpty) {
       return const SizedBox.shrink();
     }
@@ -915,6 +842,13 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _refreshData,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: emerald,
@@ -923,14 +857,34 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Add Notice'),
       ),
-      body: StreamBuilder<
-          QuerySnapshot<Map<String, dynamic>>>(
-        stream: _firestore.collection('notices').snapshots(),
+      body: FutureBuilder<_NoticePageData>(
+        future: dataFuture ??= _loadData(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(
-              child: Text(
-                'Error loading notices: ${snapshot.error}',
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.red,
+                      size: 40,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Error loading notices:\n${snapshot.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: _refreshData,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -943,42 +897,54 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
             );
           }
 
-          final allDocs = snapshot.data!.docs;
-
-          final allNotices = allDocs
-              .map((doc) => doc.data())
-              .toList();
+          final allNotices = snapshot.data!.notices;
+          final municipalities = snapshot.data!.municipalities;
 
           final publishedCount = allNotices.where((notice) {
-            final status =
-            notice['status']?.toString().toLowerCase();
-
-            return status == null ||
-                status.isEmpty ||
-                status == 'published';
+            return _isPublished(
+              Map<String, dynamic>.from(notice),
+            );
           }).length;
 
-          final draftCount = allNotices.where((notice) {
-            return notice['status']
-                ?.toString()
-                .toLowerCase() ==
-                'draft';
-          }).length;
+          final draftCount = allNotices.length - publishedCount;
 
-          final filteredDocs = snapshot.data!.docs.where((doc) {
-            final data = doc.data();
+          final selectedMunicipalityExists =
+              selectedMunicipality == 'all' ||
+                  municipalities.any(
+                        (item) =>
+                    item['name']?.toString() == selectedMunicipality,
+                  );
 
-            final municipality =
-                data['municipality']?.toString() ?? '';
+          if (!selectedMunicipalityExists) {
+            selectedMunicipality = 'all';
+            selectedWard = 'all';
+          }
 
-            final ward =
-                data['wardNumber']?.toString() ?? '';
+          List<String> filterWards = [];
 
-            final title =
-                data['title']?.toString().toLowerCase() ?? '';
+          if (selectedMunicipality != 'all') {
+            final selected = municipalities.where(
+                  (item) =>
+              item['name']?.toString() == selectedMunicipality,
+            ).toList();
 
-            final category =
-                data['category']?.toString().toLowerCase() ?? '';
+            if (selected.isNotEmpty) {
+              filterWards = _readWards(selected.first);
+            }
+          }
+
+          if (selectedWard != 'all' &&
+              !filterWards.contains(selectedWard)) {
+            selectedWard = 'all';
+          }
+
+          final filteredNotices = allNotices.where((notice) {
+            final data = Map<String, dynamic>.from(notice);
+
+            final municipality = _text(data['Municipality']);
+            final ward = _text(data['WardNumber']);
+            final title = _text(data['Title']).toLowerCase();
+            final message = _text(data['Message']).toLowerCase();
 
             final municipalityMatches =
                 selectedMunicipality == 'all' ||
@@ -989,7 +955,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
 
             final searchMatches =
                 title.contains(searchText) ||
-                    category.contains(searchText) ||
+                    message.contains(searchText) ||
                     municipality.toLowerCase().contains(searchText);
 
             return municipalityMatches &&
@@ -997,19 +963,18 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                 searchMatches;
           }).toList();
 
-          filteredDocs.sort((a, b) {
-            final dateA = a.data()['publicationDate'];
-            final dateB = b.data()['publicationDate'];
+          filteredNotices.sort((a, b) {
+            final dateA = DateTime.tryParse(
+              _text(a['CreatedAt']),
+            ) ??
+                DateTime(2000);
 
-            final timeA = dateA is Timestamp
-                ? dateA.millisecondsSinceEpoch
-                : 0;
+            final dateB = DateTime.tryParse(
+              _text(b['CreatedAt']),
+            ) ??
+                DateTime(2000);
 
-            final timeB = dateB is Timestamp
-                ? dateB.millisecondsSinceEpoch
-                : 0;
-
-            return timeB.compareTo(timeA);
+            return dateB.compareTo(dateA);
           });
 
           return Column(
@@ -1047,7 +1012,7 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                       children: [
                         _summaryCard(
                           'Total Notices',
-                          '${allDocs.length}',
+                          '${allNotices.length}',
                           Icons.campaign_outlined,
                         ),
                         const SizedBox(width: 10),
@@ -1067,14 +1032,8 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                   ],
                 ),
               ),
-
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  16,
-                  16,
-                  16,
-                  8,
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Column(
                   children: [
                     TextField(
@@ -1098,134 +1057,83 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'filter_municipality_$selectedMunicipality',
+                            ),
+                            initialValue: selectedMunicipality,
+                            isExpanded: true,
+                            decoration: _inputDecoration(
+                              'Municipality',
+                              Icons.location_city,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: 'all',
+                                child: Text('All Municipalities'),
+                              ),
+                              ...municipalities.map((item) {
+                                final name =
+                                    item['name']?.toString() ?? '';
 
-                    StreamBuilder<
-                        QuerySnapshot<Map<String, dynamic>>>(
-                      stream: _firestore
-                          .collection('municipalities')
-                          .orderBy('name')
-                          .snapshots(),
-                      builder: (context, municipalitySnapshot) {
-                        final municipalities =
-                            municipalitySnapshot.data?.docs ?? [];
-
-                        final selectedExists = municipalities.any(
-                              (doc) =>
-                          doc.data()['name']?.toString() ==
-                              selectedMunicipality,
-                        );
-
-                        if (selectedMunicipality != 'all' &&
-                            !selectedExists) {
-                          WidgetsBinding.instance
-                              .addPostFrameCallback((_) {
-                            if (mounted) {
+                                return DropdownMenuItem<String>(
+                                  value: name,
+                                  child: Text(
+                                    name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }),
+                            ],
+                            onChanged: (value) {
                               setState(() {
-                                selectedMunicipality = 'all';
+                                selectedMunicipality = value ?? 'all';
                                 selectedWard = 'all';
                               });
-                            }
-                          });
-                        }
-
-                        List<String> wards = [];
-
-                        if (selectedMunicipality != 'all') {
-                          for (final doc in municipalities) {
-                            if (doc.data()['name']?.toString() ==
-                                selectedMunicipality) {
-                              wards = (doc.data()['wards'] as List? ?? [])
-                                  .map((e) => e.toString())
-                                  .toList();
-                              break;
-                            }
-                          }
-                        }
-
-                        return Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: selectedMunicipality,
-                                isExpanded: true,
-                                decoration: _inputDecoration(
-                                  'Municipality',
-                                  Icons.location_city,
-                                ),
-                                items: [
-                                  const DropdownMenuItem<String>(
-                                    value: 'all',
-                                    child: Text('All Municipalities'),
-                                  ),
-                                  ...municipalities.map((doc) {
-                                    final name = doc
-                                        .data()['name']
-                                        ?.toString() ??
-                                        '';
-
-                                    return DropdownMenuItem<String>(
-                                      value: name,
-                                      child: Text(
-                                        name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    );
-                                  }),
-                                ],
-                                onChanged: (value) {
-                                  setState(() {
-                                    selectedMunicipality =
-                                        value ?? 'all';
-                                    selectedWard = 'all';
-                                  });
-                                },
-                              ),
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'filter_ward_${selectedMunicipality}_$selectedWard',
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                key: ValueKey(
-                                  'filter_ward_$selectedMunicipality',
-                                ),
-                                initialValue:
-                                selectedWard == 'all' ||
-                                    wards.contains(selectedWard)
-                                    ? selectedWard
-                                    : 'all',
-                                isExpanded: true,
-                                decoration: _inputDecoration(
-                                  'Ward',
-                                  Icons.pin_drop_outlined,
-                                ),
-                                items: [
-                                  const DropdownMenuItem<String>(
-                                    value: 'all',
-                                    child: Text('All Wards'),
-                                  ),
-                                  ...wards.map((ward) {
-                                    return DropdownMenuItem<String>(
-                                      value: ward,
-                                      child: Text('Ward $ward'),
-                                    );
-                                  }),
-                                ],
-                                onChanged: (value) {
-                                  setState(() {
-                                    selectedWard = value ?? 'all';
-                                  });
-                                },
-                              ),
+                            initialValue: selectedWard,
+                            isExpanded: true,
+                            decoration: _inputDecoration(
+                              'Ward',
+                              Icons.pin_drop_outlined,
                             ),
-                          ],
-                        );
-                      },
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: 'all',
+                                child: Text('All Wards'),
+                              ),
+                              ...filterWards.map((ward) {
+                                return DropdownMenuItem<String>(
+                                  value: ward,
+                                  child: Text('Ward $ward'),
+                                );
+                              }),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                selectedWard = value ?? 'all';
+                              });
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-
               Expanded(
-                child: filteredDocs.isEmpty
+                child: filteredNotices.isEmpty
                     ? Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -1253,14 +1161,13 @@ class _AdminNoticesScreenState extends State<AdminNoticesScreen> {
                     16,
                     90,
                   ),
-                  itemCount: filteredDocs.length,
+                  itemCount: filteredNotices.length,
                   itemBuilder: (context, index) {
-                    final doc = filteredDocs[index];
-
-                    return _noticeCard(
-                      doc.id,
-                      doc.data(),
+                    final data = Map<String, dynamic>.from(
+                      filteredNotices[index],
                     );
+
+                    return _noticeCard(data);
                   },
                 ),
               ),
