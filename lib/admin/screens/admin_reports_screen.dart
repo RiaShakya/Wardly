@@ -1,7 +1,7 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'package:wardly_app/shared/services/api_service.dart';
 import 'admin_report_details_screen.dart';
 
 class AdminReportsScreen extends StatefulWidget {
@@ -14,8 +14,10 @@ class AdminReportsScreen extends StatefulWidget {
 class _AdminReportsScreenState extends State<AdminReportsScreen> {
   String selectedStatus = 'All';
   String searchQuery = '';
-  String selectedMunicipalityId = 'All';
+  String selectedMunicipality = 'All';
   String selectedWard = 'All';
+
+  late Future<List<dynamic>> reportsFuture;
 
   final List<String> statuses = [
     'All',
@@ -29,6 +31,53 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   static const Color pageBackground = Color(0xFFF3F7F5);
   static const Color textDark = Color(0xFF20332B);
   static const Color textMuted = Color(0xFF7B8982);
+
+  @override
+  void initState() {
+    super.initState();
+    reportsFuture = ApiService.getAdminReports();
+  }
+
+  Future<void> refreshReports() async {
+    final future = ApiService.getAdminReports();
+
+    setState(() {
+      reportsFuture = future;
+    });
+
+    await future;
+  }
+
+  // Supports both SQL Server PascalCase and lowercase JSON keys.
+  dynamic field(Map<String, dynamic> data, String key) {
+    if (data.containsKey(key)) return data[key];
+
+    final lowerKey = key.isEmpty
+        ? key
+        : '${key[0].toLowerCase()}${key.substring(1)}';
+
+    if (data.containsKey(lowerKey)) return data[lowerKey];
+
+    final upperKey = key.toUpperCase();
+
+    if (data.containsKey(upperKey)) return data[upperKey];
+
+    return null;
+  }
+
+  String value(
+      Map<String, dynamic> data,
+      String key, {
+        String fallback = '',
+      }) {
+    final result = field(data, key);
+
+    if (result == null || result.toString().trim().isEmpty) {
+      return fallback;
+    }
+
+    return result.toString();
+  }
 
   Color statusColor(String status) {
     switch (status.toLowerCase()) {
@@ -55,14 +104,21 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   }
 
   String formatDate(dynamic timestamp) {
-    if (timestamp is Timestamp) {
-      final date = timestamp.toDate();
-      return '${date.day.toString().padLeft(2, '0')}/'
-          '${date.month.toString().padLeft(2, '0')}/'
-          '${date.year}';
+    if (timestamp == null) return 'Date unavailable';
+
+    DateTime? date;
+
+    if (timestamp is DateTime) {
+      date = timestamp;
+    } else {
+      date = DateTime.tryParse(timestamp.toString());
     }
 
-    return 'Date unavailable';
+    if (date == null) return 'Date unavailable';
+
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
   }
 
   void showReportDetails(
@@ -70,11 +126,26 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
       Map<String, dynamic> data,
       String reportId,
       ) {
+    // Preserve the original SQL fields and add lowercase aliases
+    // for compatibility with the existing details screen.
+    final report = Map<String, dynamic>.from(data);
+
+    report['reportId'] = reportId;
+    report['title'] = value(data, 'Title', fallback: 'Untitled Report');
+    report['category'] = value(data, 'Category');
+    report['location'] = value(data, 'Location');
+    report['description'] = value(data, 'Description');
+    report['status'] = value(data, 'Status', fallback: 'Pending');
+    report['imageUrl'] = value(data, 'ImageURL');
+    report['municipality'] = value(data, 'Municipality');
+    report['wardNumber'] = value(data, 'WardNumber');
+    report['createdAt'] = field(data, 'CreatedAt');
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => AdminReportDetailsScreen(
-          report: data,
+          report: report,
           reportId: reportId,
         ),
       ),
@@ -84,7 +155,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   void resetFilters() {
     setState(() {
       selectedStatus = 'All';
-      selectedMunicipalityId = 'All';
+      selectedMunicipality = 'All';
       selectedWard = 'All';
       searchQuery = '';
     });
@@ -142,28 +213,24 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.13),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'WARDLY  /  ADMINISTRATION',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.13),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'WARDLY  /  ADMINISTRATION',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
                   ),
-                ],
+                ),
               ),
               const SizedBox(height: 17),
               const Text(
@@ -318,8 +385,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
   }
 
   Widget buildMunicipalityFilters(
-      List<String> municipalityIds,
-      Map<String, String> municipalityMap,
+      List<String> municipalityOptions,
       List<String> wardOptions,
       String municipalityValue,
       String wardValue,
@@ -329,7 +395,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
         Expanded(
           flex: 3,
           child: DropdownButtonFormField<String>(
-            initialValue: municipalityValue,
+            value: municipalityValue,
             isExpanded: true,
             decoration: filterDecoration('Municipality'),
             icon: const Icon(
@@ -345,11 +411,11 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                   style: TextStyle(fontSize: 12),
                 ),
               ),
-              ...municipalityIds.map((id) {
+              ...municipalityOptions.map((municipality) {
                 return DropdownMenuItem(
-                  value: id,
+                  value: municipality,
                   child: Text(
-                    municipalityMap[id]!,
+                    municipality,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12),
                   ),
@@ -358,7 +424,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
             ],
             onChanged: (value) {
               setState(() {
-                selectedMunicipalityId = value ?? 'All';
+                selectedMunicipality = value ?? 'All';
                 selectedWard = 'All';
               });
             },
@@ -368,7 +434,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
         Expanded(
           flex: 2,
           child: DropdownButtonFormField<String>(
-            initialValue: wardValue,
+            value: wardValue,
             isExpanded: true,
             decoration: filterDecoration('Ward'),
             icon: const Icon(
@@ -447,21 +513,48 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     );
   }
 
-  Widget buildReportCard(
-      QueryDocumentSnapshot<Map<String, dynamic>> doc,
-      ) {
-    final data = doc.data();
+  Widget buildReportCard(Map<String, dynamic> data) {
+    final reportId = value(
+      data,
+      'ReportID',
+      fallback: value(data, 'Id', fallback: ''),
+    );
 
-    final title = (data['title'] ?? 'Untitled Report').toString();
-    final category = (data['category'] ?? 'Uncategorized').toString();
-    final location =
-    (data['location'] ?? 'Location unavailable').toString();
-    final description = (data['description'] ?? '').toString();
-    final status = (data['status'] ?? 'Pending').toString();
-    final imageUrl = (data['imageUrl'] ?? '').toString();
-    final municipality =
-    (data['municipality'] ?? 'Not specified').toString();
-    final ward = (data['wardNumber'] ?? '').toString();
+    final title = value(
+      data,
+      'Title',
+      fallback: 'Untitled Report',
+    );
+
+    final category = value(
+      data,
+      'Category',
+      fallback: 'Uncategorized',
+    );
+
+    final location = value(
+      data,
+      'Location',
+      fallback: 'Location unavailable',
+    );
+
+    final description = value(data, 'Description');
+
+    final status = value(
+      data,
+      'Status',
+      fallback: 'Pending',
+    );
+
+    final imageUrl = value(data, 'ImageURL');
+
+    final municipality = value(
+      data,
+      'Municipality',
+      fallback: 'Not specified',
+    );
+
+    final ward = value(data, 'WardNumber');
 
     final color = statusColor(status);
 
@@ -486,11 +579,13 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () {
+          onTap: reportId.isEmpty
+              ? null
+              : () {
             showReportDetails(
               context,
               data,
-              doc.id,
+              reportId,
             );
           },
           child: Padding(
@@ -535,33 +630,38 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                                 ),
                               ),
                               const SizedBox(width: 5),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: color.withOpacity(0.10),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      statusIcon(status),
-                                      size: 11,
-                                      color: color,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      status,
-                                      style: TextStyle(
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: color.withOpacity(0.10),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        statusIcon(status),
+                                        size: 11,
                                         color: color,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          status,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: color,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -689,7 +789,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      formatDate(data['createdAt']),
+                      formatDate(field(data, 'CreatedAt')),
                       style: const TextStyle(
                         color: textMuted,
                         fontSize: 10,
@@ -764,6 +864,327 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
     );
   }
 
+  Widget buildErrorState(Object error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(25),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              color: Colors.redAccent,
+              size: 45,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Unable to load reports',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+                color: textDark,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              error.toString().replaceFirst('Exception: ', ''),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: textMuted,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 15),
+            ElevatedButton.icon(
+              onPressed: () {
+                setState(() {
+                  reportsFuture = ApiService.getAdminReports();
+                });
+              },
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try Again'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildReportsContent(List<dynamic> rawReports) {
+    final reports = rawReports
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+
+    final pendingCount = reports.where((data) {
+      return value(data, 'Status', fallback: 'Pending').toLowerCase() ==
+          'pending';
+    }).length;
+
+    final inProgressCount = reports.where((data) {
+      return value(data, 'Status').toLowerCase() == 'in progress';
+    }).length;
+
+    final resolvedCount = reports.where((data) {
+      return value(data, 'Status').toLowerCase() == 'resolved';
+    }).length;
+
+    // Municipality names are used directly because the reports
+    // API does not currently establish a MunicipalityID field.
+    final municipalitySet = <String>{};
+
+    for (final data in reports) {
+      final municipality = value(data, 'Municipality');
+
+      if (municipality.isNotEmpty) {
+        municipalitySet.add(municipality);
+      }
+    }
+
+    final municipalityOptions = municipalitySet.toList()..sort();
+
+    final municipalityValue =
+    selectedMunicipality == 'All' ||
+        municipalityOptions.contains(selectedMunicipality)
+        ? selectedMunicipality
+        : 'All';
+
+    final wardSet = <String>{};
+
+    for (final data in reports) {
+      final municipality = value(data, 'Municipality');
+      final ward = value(data, 'WardNumber');
+
+      if (municipalityValue != 'All' &&
+          municipality == municipalityValue &&
+          ward.isNotEmpty) {
+        wardSet.add(ward);
+      }
+    }
+
+    final wardOptions = wardSet.toList()
+      ..sort((a, b) {
+        final numberA = int.tryParse(a);
+        final numberB = int.tryParse(b);
+
+        if (numberA != null && numberB != null) {
+          return numberA.compareTo(numberB);
+        }
+
+        return a.compareTo(b);
+      });
+
+    final wardValue = selectedWard == 'All' ||
+        wardOptions.contains(selectedWard)
+        ? selectedWard
+        : 'All';
+
+    final filteredReports = reports.where((data) {
+      final status = value(
+        data,
+        'Status',
+        fallback: 'Pending',
+      );
+
+      final title = value(data, 'Title').toLowerCase();
+      final category = value(data, 'Category').toLowerCase();
+      final location = value(data, 'Location').toLowerCase();
+      final municipality = value(data, 'Municipality').toLowerCase();
+      final ward = value(data, 'WardNumber');
+
+      final matchesStatus = selectedStatus == 'All' ||
+          status.toLowerCase() == selectedStatus.toLowerCase();
+
+      final matchesSearch = title.contains(searchQuery) ||
+          category.contains(searchQuery) ||
+          location.contains(searchQuery) ||
+          municipality.contains(searchQuery) ||
+          ward.toLowerCase().contains(searchQuery);
+
+      final matchesMunicipality = municipalityValue == 'All' ||
+          value(data, 'Municipality') == municipalityValue;
+
+      final matchesWard =
+          wardValue == 'All' || ward == wardValue;
+
+      return matchesStatus &&
+          matchesSearch &&
+          matchesMunicipality &&
+          matchesWard;
+    }).toList();
+
+    return Column(
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            color: primaryGreen,
+            onRefresh: refreshReports,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildHeader(),
+                  ),
+                ),
+
+                // Summary section
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildSectionHeading(
+                      'Report Overview',
+                      'Live summary of all submitted reports',
+                    ),
+                  ),
+                ),
+
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        _SummaryCard(
+                          title: 'Total',
+                          count: reports.length,
+                          color: primaryGreen,
+                          icon: Icons.description_outlined,
+                        ),
+                        const SizedBox(width: 8),
+                        _SummaryCard(
+                          title: 'Pending',
+                          count: pendingCount,
+                          color: const Color(0xFFD9534F),
+                          icon: Icons.schedule_rounded,
+                        ),
+                        const SizedBox(width: 8),
+                        _SummaryCard(
+                          title: 'In Progress',
+                          count: inProgressCount,
+                          color: const Color(0xFFD58A22),
+                          icon: Icons.autorenew_rounded,
+                        ),
+                        const SizedBox(width: 8),
+                        _SummaryCard(
+                          title: 'Resolved',
+                          count: resolvedCount,
+                          color: const Color(0xFF16865D),
+                          icon: Icons.check_circle_outline_rounded,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Search and filters
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 23, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildSectionHeading(
+                      'Find Reports',
+                      'Search and filter reports by status and location',
+                    ),
+                  ),
+                ),
+
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildSearchField(),
+                  ),
+                ),
+
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 11, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildMunicipalityFilters(
+                      municipalityOptions,
+                      wardOptions,
+                      municipalityValue,
+                      wardValue,
+                    ),
+                  ),
+                ),
+
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: buildStatusFilters(),
+                  ),
+                ),
+
+                // Report list heading
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(18, 23, 18, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'All Reports',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: textDark,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE5F2EA),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${filteredReports.length} found',
+                            style: const TextStyle(
+                              color: primaryGreen,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Report cards
+                if (filteredReports.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: buildEmptyState(),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 13, 16, 25),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                          return buildReportCard(
+                            filteredReports[index],
+                          );
+                        },
+                        childCount: filteredReports.length,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -789,48 +1210,9 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
           const SizedBox(width: 5),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('reports')
-            .orderBy('createdAt', descending: true)
-            .snapshots(),
+      body: FutureBuilder<List<dynamic>>(
+        future: reportsFuture,
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(25),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.cloud_off_rounded,
-                      color: Colors.redAccent,
-                      size: 45,
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Unable to load reports',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                        color: textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    const Text(
-                      'Please check your internet connection and Firestore permissions.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: textMuted,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(
@@ -839,296 +1221,11 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
             );
           }
 
-          final reports = snapshot.data?.docs ?? [];
-
-          final pendingCount = reports.where((doc) {
-            return (doc.data()['status'] ?? 'Pending') == 'Pending';
-          }).length;
-
-          final inProgressCount = reports.where((doc) {
-            return (doc.data()['status'] ?? '') == 'In Progress';
-          }).length;
-
-          final resolvedCount = reports.where((doc) {
-            return (doc.data()['status'] ?? '') == 'Resolved';
-          }).length;
-
-          // Municipality options
-          final municipalityMap = <String, String>{};
-
-          for (final doc in reports) {
-            final data = doc.data();
-
-            final municipalityId =
-            (data['municipalityId'] ?? '').toString();
-            final municipality =
-            (data['municipality'] ?? '').toString();
-
-            if (municipalityId.isNotEmpty) {
-              municipalityMap[municipalityId] =
-              municipality.isNotEmpty
-                  ? municipality
-                  : 'Unknown Municipality';
-            }
+          if (snapshot.hasError) {
+            return buildErrorState(snapshot.error!);
           }
 
-          final municipalityIds = municipalityMap.keys.toList()
-            ..sort(
-                  (a, b) => municipalityMap[a]!.compareTo(
-                municipalityMap[b]!,
-              ),
-            );
-
-          // Keep dropdown selections valid when live data changes.
-          final municipalityValue =
-          selectedMunicipalityId == 'All' ||
-              municipalityMap.containsKey(selectedMunicipalityId)
-              ? selectedMunicipalityId
-              : 'All';
-
-          final wardSet = <String>{};
-
-          for (final doc in reports) {
-            final data = doc.data();
-
-            final municipalityId =
-            (data['municipalityId'] ?? '').toString();
-            final ward = (data['wardNumber'] ?? '').toString();
-
-            if (municipalityValue != 'All' &&
-                municipalityId == municipalityValue &&
-                ward.isNotEmpty) {
-              wardSet.add(ward);
-            }
-          }
-
-          final wardOptions = wardSet.toList()
-            ..sort((a, b) {
-              final numberA = int.tryParse(a);
-              final numberB = int.tryParse(b);
-
-              if (numberA != null && numberB != null) {
-                return numberA.compareTo(numberB);
-              }
-
-              return a.compareTo(b);
-            });
-
-          final wardValue = selectedWard == 'All' ||
-              wardOptions.contains(selectedWard)
-              ? selectedWard
-              : 'All';
-
-          // Filter reports
-          final filteredReports = reports.where((doc) {
-            final data = doc.data();
-
-            final status =
-            (data['status'] ?? 'Pending').toString();
-
-            final title =
-            (data['title'] ?? '').toString().toLowerCase();
-
-            final category =
-            (data['category'] ?? '').toString().toLowerCase();
-
-            final location =
-            (data['location'] ?? '').toString().toLowerCase();
-
-            final municipality =
-            (data['municipality'] ?? '').toString().toLowerCase();
-
-            final municipalityId =
-            (data['municipalityId'] ?? '').toString();
-
-            final ward =
-            (data['wardNumber'] ?? '').toString();
-
-            final matchesStatus =
-                selectedStatus == 'All' || status == selectedStatus;
-
-            final matchesSearch =
-                title.contains(searchQuery) ||
-                    category.contains(searchQuery) ||
-                    location.contains(searchQuery) ||
-                    municipality.contains(searchQuery) ||
-                    ward.toLowerCase().contains(searchQuery);
-
-            final matchesMunicipality =
-                municipalityValue == 'All' ||
-                    municipalityId == municipalityValue;
-
-            final matchesWard =
-                wardValue == 'All' || ward == wardValue;
-
-            return matchesStatus &&
-                matchesSearch &&
-                matchesMunicipality &&
-                matchesWard;
-          }).toList();
-
-          return Column(
-            children: [
-              Expanded(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildHeader(),
-                      ),
-                    ),
-
-                    // Summary section
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildSectionHeading(
-                          'Report Overview',
-                          'Live summary of all submitted reports',
-                        ),
-                      ),
-                    ),
-
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: Row(
-                          children: [
-                            _SummaryCard(
-                              title: 'Total',
-                              count: reports.length,
-                              color: primaryGreen,
-                              icon: Icons.description_outlined,
-                            ),
-                            const SizedBox(width: 8),
-                            _SummaryCard(
-                              title: 'Pending',
-                              count: pendingCount,
-                              color: const Color(0xFFD9534F),
-                              icon: Icons.schedule_rounded,
-                            ),
-                            const SizedBox(width: 8),
-                            _SummaryCard(
-                              title: 'In Progress',
-                              count: inProgressCount,
-                              color: const Color(0xFFD58A22),
-                              icon: Icons.autorenew_rounded,
-                            ),
-                            const SizedBox(width: 8),
-                            _SummaryCard(
-                              title: 'Resolved',
-                              count: resolvedCount,
-                              color: const Color(0xFF16865D),
-                              icon: Icons.check_circle_outline_rounded,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // Search and filters
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 23, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildSectionHeading(
-                          'Find Reports',
-                          'Search and filter reports by status and location',
-                        ),
-                      ),
-                    ),
-
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildSearchField(),
-                      ),
-                    ),
-
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 11, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildMunicipalityFilters(
-                          municipalityIds,
-                          municipalityMap,
-                          wardOptions,
-                          municipalityValue,
-                          wardValue,
-                        ),
-                      ),
-                    ),
-
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: buildStatusFilters(),
-                      ),
-                    ),
-
-                    // Report list heading
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(18, 23, 18, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'All Reports',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: textDark,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE5F2EA),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${filteredReports.length} found',
-                                style: const TextStyle(
-                                  color: primaryGreen,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // Report cards
-                    if (filteredReports.isEmpty)
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: buildEmptyState(),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 13, 16, 25),
-                        sliver: SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                                (context, index) {
-                              return buildReportCard(
-                                filteredReports[index],
-                              );
-                            },
-                            childCount: filteredReports.length,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          );
+          return buildReportsContent(snapshot.data ?? []);
         },
       ),
     );

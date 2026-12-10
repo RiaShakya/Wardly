@@ -1,6 +1,6 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 
 // ============================================================
 // PREMIUM THEME
@@ -15,6 +15,17 @@ class _UserTheme {
   static const Color textDark = Color(0xFF19372C);
   static const Color textGrey = Color(0xFF81928A);
   static const Color border = Color(0xFFE6EEE9);
+}
+
+String _userText(dynamic value, [String fallback = 'Not specified']) {
+  if (value == null || value.toString().trim().isEmpty) {
+    return fallback;
+  }
+  return value.toString();
+}
+
+bool _isApproved(dynamic value) {
+  return value == true || value == 1 || value.toString() == '1';
 }
 
 // ============================================================
@@ -34,8 +45,6 @@ class AdminUsersScreen extends StatelessWidget {
           child: Column(
             children: [
               const _UsersHeader(),
-
-              // TAB BAR
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                 padding: const EdgeInsets.all(5),
@@ -80,8 +89,6 @@ class AdminUsersScreen extends StatelessWidget {
                   ],
                 ),
               ),
-
-              // TAB CONTENT
               const Expanded(
                 child: TabBarView(
                   children: [
@@ -100,7 +107,7 @@ class AdminUsersScreen extends StatelessWidget {
 }
 
 // ============================================================
-// PREMIUM PAGE HEADER
+// PAGE HEADER
 // ============================================================
 
 class _UsersHeader extends StatelessWidget {
@@ -147,9 +154,7 @@ class _UsersHeader extends StatelessWidget {
                   size: 26,
                 ),
               ),
-
               const SizedBox(width: 12),
-
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,7 +180,6 @@ class _UsersHeader extends StatelessWidget {
                   ],
                 ),
               ),
-
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 11,
@@ -209,9 +213,7 @@ class _UsersHeader extends StatelessWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 26),
-
           const Text(
             'MANAGEMENT CENTER',
             style: TextStyle(
@@ -221,9 +223,7 @@ class _UsersHeader extends StatelessWidget {
               letterSpacing: 1.6,
             ),
           ),
-
           const SizedBox(height: 8),
-
           const Text(
             'User Management',
             style: TextStyle(
@@ -233,9 +233,7 @@ class _UsersHeader extends StatelessWidget {
               letterSpacing: -0.5,
             ),
           ),
-
           const SizedBox(height: 7),
-
           const Text(
             'Manage citizens, workers and municipal officers.',
             style: TextStyle(
@@ -244,9 +242,7 @@ class _UsersHeader extends StatelessWidget {
               height: 1.5,
             ),
           ),
-
           const SizedBox(height: 17),
-
           Row(
             children: [
               const Icon(
@@ -343,7 +339,7 @@ class _UserSearchBox extends StatelessWidget {
 }
 
 // ============================================================
-// REUSABLE SECTION HEADER
+// SECTION HEADER
 // ============================================================
 
 class _SectionHeader extends StatelessWidget {
@@ -379,15 +375,9 @@ class _SectionHeader extends StatelessWidget {
               color: color.withOpacity(0.11),
               borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(
-              icon,
-              color: color,
-              size: 23,
-            ),
+            child: Icon(icon, color: color, size: 23),
           ),
-
           const SizedBox(width: 12),
-
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -411,7 +401,6 @@ class _SectionHeader extends StatelessWidget {
               ],
             ),
           ),
-
           Container(
             padding: const EdgeInsets.symmetric(
               horizontal: 12,
@@ -450,7 +439,7 @@ class _SectionHeader extends StatelessWidget {
 }
 
 // ============================================================
-// REUSABLE EMPTY STATE
+// EMPTY STATE
 // ============================================================
 
 class _EmptyState extends StatelessWidget {
@@ -510,7 +499,7 @@ class _EmptyState extends StatelessWidget {
 }
 
 // ============================================================
-// REUSABLE ERROR STATE
+// ERROR STATE
 // ============================================================
 
 class _ErrorState extends StatelessWidget {
@@ -540,6 +529,14 @@ class _ErrorState extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            const SizedBox(height: 12),
+            const Text(
+              'Pull down to refresh the list.',
+              style: TextStyle(
+                color: _UserTheme.textGrey,
+                fontSize: 11,
+              ),
+            ),
           ],
         ),
       ),
@@ -548,7 +545,7 @@ class _ErrorState extends StatelessWidget {
 }
 
 // ============================================================
-// REUSABLE PROFILE CARD
+// PROFILE CARD
 // ============================================================
 
 class _PersonCard extends StatelessWidget {
@@ -623,9 +620,7 @@ class _PersonCard extends StatelessWidget {
                       ),
                     ),
                   ),
-
                   const SizedBox(width: 12),
-
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -640,9 +635,7 @@ class _PersonCard extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-
                         const SizedBox(height: 5),
-
                         Text(
                           email,
                           maxLines: 1,
@@ -652,9 +645,7 @@ class _PersonCard extends StatelessWidget {
                             fontSize: 11,
                           ),
                         ),
-
                         const SizedBox(height: 8),
-
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 9,
@@ -677,7 +668,6 @@ class _PersonCard extends StatelessWidget {
                       ],
                     ),
                   ),
-
                   Icon(
                     icon,
                     color: color.withOpacity(0.7),
@@ -685,16 +675,9 @@ class _PersonCard extends StatelessWidget {
                   ),
                 ],
               ),
-
               const SizedBox(height: 13),
-
-              const Divider(
-                height: 1,
-                color: _UserTheme.border,
-              ),
-
+              const Divider(height: 1, color: _UserTheme.border),
               const SizedBox(height: 12),
-
               Row(
                 children: [
                   const Icon(
@@ -714,7 +697,6 @@ class _PersonCard extends StatelessWidget {
                   ),
                 ],
               ),
-
               if (location.isNotEmpty) ...[
                 const SizedBox(height: 9),
                 Row(
@@ -738,13 +720,9 @@ class _PersonCard extends StatelessWidget {
                   ],
                 ),
               ],
-
               if (footer != null) ...[
                 const SizedBox(height: 13),
-                const Divider(
-                  height: 1,
-                  color: _UserTheme.border,
-                ),
+                const Divider(height: 1, color: _UserTheme.border),
                 const SizedBox(height: 11),
                 footer!,
               ],
@@ -757,7 +735,7 @@ class _PersonCard extends StatelessWidget {
 }
 
 // ============================================================
-// CITIZENS TAB - VIEW ONLY
+// CITIZENS TAB - SQL SERVER API
 // ============================================================
 
 class _CitizensTab extends StatefulWidget {
@@ -769,93 +747,102 @@ class _CitizensTab extends StatefulWidget {
 
 class _CitizensTabState extends State<_CitizensTab> {
   String searchQuery = '';
+  late Future<List<dynamic>> citizensFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    citizensFuture = ApiService.getAdminUsers(role: 'citizen');
+  }
+
+  Future<void> _refresh() async {
+    final future = ApiService.getAdminUsers(role: 'citizen');
+    setState(() => citizensFuture = future);
+    await future;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .where('role', isEqualTo: 'citizen')
-          .snapshots(),
+    return FutureBuilder<List<dynamic>>(
+      future: citizensFuture,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const _ErrorState(
-            message: 'Error loading citizens. Check Firestore Rules.',
-          );
-        }
-
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(
-              color: _UserTheme.green,
-            ),
+            child: CircularProgressIndicator(color: _UserTheme.green),
           );
         }
 
-        final users = snapshot.data?.docs ?? [];
+        if (snapshot.hasError) {
+          return _ErrorState(
+            message: 'Error loading citizens: ${snapshot.error}',
+          );
+        }
 
-        final filteredUsers = users.where((document) {
-          final data = document.data();
+        final citizens = snapshot.data ?? [];
+
+        final filtered = citizens.where((item) {
+          final data = Map<String, dynamic>.from(item as Map);
           final query = searchQuery.toLowerCase().trim();
 
-          final name = (data['name'] ?? '').toString().toLowerCase();
-          final email = (data['email'] ?? '').toString().toLowerCase();
-          final phone = (data['phone'] ?? '').toString().toLowerCase();
+          final name = _userText(data['FullName'], '').toLowerCase();
+          final email = _userText(data['Email'], '').toLowerCase();
+          final phone = _userText(data['Phone'], '').toLowerCase();
+          final uid = _userText(data['FirebaseUID'], '').toLowerCase();
 
           return name.contains(query) ||
               email.contains(query) ||
               phone.contains(query) ||
-              document.id.toLowerCase().contains(query);
+              uid.contains(query);
         }).toList();
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
-          children: [
-            _SectionHeader(
-              title: 'Citizens',
-              subtitle: 'Registered citizen accounts',
-              count: users.length,
-              icon: Icons.people_alt_rounded,
-              color: const Color(0xFF3478F6),
-            ),
-
-            const SizedBox(height: 14),
-
-            _UserSearchBox(
-              hint: 'Search by name, email, phone or UID...',
-              onChanged: (value) {
-                setState(() => searchQuery = value);
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            if (filteredUsers.isEmpty)
-              const _EmptyState(
-                title: 'No citizens found',
-                subtitle: 'Try changing your search keywords.',
-                icon: Icons.people_outline_rounded,
-              ),
-
-            ...filteredUsers.map((document) {
-              final data = document.data();
-
-              final name = data['name'] ?? 'Unknown User';
-              final email = data['email'] ?? 'No email';
-              final phone = data['phone'] ?? 'No phone';
-              final address = data['address'] ?? 'No address';
-
-              return _PersonCard(
-                name: name.toString(),
-                email: email.toString(),
-                phone: phone.toString(),
-                role: 'Citizen',
-                location: 'Address: $address',
-                icon: Icons.person_rounded,
+        return RefreshIndicator(
+          color: _UserTheme.green,
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
+            children: [
+              _SectionHeader(
+                title: 'Citizens',
+                subtitle: 'Registered citizen accounts',
+                count: citizens.length,
+                icon: Icons.people_alt_rounded,
                 color: const Color(0xFF3478F6),
-              );
-            }),
-          ],
+              ),
+              const SizedBox(height: 14),
+              _UserSearchBox(
+                hint: 'Search by name, email, phone or UID...',
+                onChanged: (value) {
+                  setState(() => searchQuery = value);
+                },
+              ),
+              const SizedBox(height: 16),
+              if (filtered.isEmpty)
+                const _EmptyState(
+                  title: 'No citizens found',
+                  subtitle: 'Try changing your search keywords.',
+                  icon: Icons.people_outline_rounded,
+                ),
+              ...filtered.map((item) {
+                final data = Map<String, dynamic>.from(item as Map);
+
+                final name = _userText(data['FullName'], 'Unknown User');
+                final email = _userText(data['Email'], 'No email');
+                final phone = _userText(data['Phone'], 'No phone');
+                final address = _userText(data['Address'], 'No address');
+
+                return _PersonCard(
+                  name: name,
+                  email: email,
+                  phone: phone,
+                  role: 'Citizen',
+                  location: 'Address: $address',
+                  icon: Icons.person_rounded,
+                  color: const Color(0xFF3478F6),
+                );
+              }),
+            ],
+          ),
         );
       },
     );
@@ -863,7 +850,7 @@ class _CitizensTabState extends State<_CitizensTab> {
 }
 
 // ============================================================
-// WORKERS TAB - VIEW ONLY FOR ADMIN
+// WORKERS TAB - SQL SERVER API
 // ============================================================
 
 class _WorkersTab extends StatefulWidget {
@@ -875,102 +862,109 @@ class _WorkersTab extends StatefulWidget {
 
 class _WorkersTabState extends State<_WorkersTab> {
   String searchQuery = '';
+  late Future<List<dynamic>> workersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    workersFuture = ApiService.getAdminUsers(role: 'worker');
+  }
+
+  Future<void> _refresh() async {
+    final future = ApiService.getAdminUsers(role: 'worker');
+    setState(() => workersFuture = future);
+    await future;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('workers')
-          .snapshots(),
+    return FutureBuilder<List<dynamic>>(
+      future: workersFuture,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const _ErrorState(
-            message: 'Error loading workers. Check Firestore Rules.',
-          );
-        }
-
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(
-              color: _UserTheme.green,
-            ),
+            child: CircularProgressIndicator(color: _UserTheme.green),
           );
         }
 
-        final workers = snapshot.data?.docs ?? [];
+        if (snapshot.hasError) {
+          return _ErrorState(
+            message: 'Error loading workers: ${snapshot.error}',
+          );
+        }
 
-        final filteredWorkers = workers.where((document) {
-          final data = document.data();
+        final workers = snapshot.data ?? [];
+
+        final filtered = workers.where((item) {
+          final data = Map<String, dynamic>.from(item as Map);
           final query = searchQuery.toLowerCase().trim();
 
-          final name = (data['name'] ?? '').toString().toLowerCase();
-          final email = (data['email'] ?? '').toString().toLowerCase();
-          final phone = (data['phone'] ?? '').toString().toLowerCase();
-
+          final name = _userText(data['FullName'], '').toLowerCase();
+          final email = _userText(data['Email'], '').toLowerCase();
+          final phone = _userText(data['Phone'], '').toLowerCase();
           final municipality =
-          (data['municipality'] ?? '').toString().toLowerCase();
-
-          final ward =
-          (data['wardNumber'] ?? '').toString().toLowerCase();
+          _userText(data['Municipality'], '').toLowerCase();
+          final ward = _userText(data['WardNumber'], '').toLowerCase();
+          final uid = _userText(data['FirebaseUID'], '').toLowerCase();
 
           return name.contains(query) ||
               email.contains(query) ||
               phone.contains(query) ||
               municipality.contains(query) ||
               ward.contains(query) ||
-              document.id.toLowerCase().contains(query);
+              uid.contains(query);
         }).toList();
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
-          children: [
-            _SectionHeader(
-              title: 'Workers',
-              subtitle: 'Registered municipal field workers',
-              count: workers.length,
-              icon: Icons.engineering_rounded,
-              color: const Color(0xFFE49A2D),
-            ),
-
-            const SizedBox(height: 14),
-
-            _UserSearchBox(
-              hint: 'Search by name, email, phone or ward...',
-              onChanged: (value) {
-                setState(() => searchQuery = value);
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            if (filteredWorkers.isEmpty)
-              const _EmptyState(
-                title: 'No workers found',
-                subtitle: 'Try changing your search keywords.',
-                icon: Icons.engineering_outlined,
-              ),
-
-            ...filteredWorkers.map((document) {
-              final data = document.data();
-
-              final name = data['name'] ?? 'Unknown Worker';
-              final email = data['email'] ?? 'No email';
-              final phone = data['phone'] ?? 'No phone';
-              final municipality =
-                  data['municipality'] ?? 'Not specified';
-              final ward = data['wardNumber'] ?? 'Not specified';
-
-              return _PersonCard(
-                name: name.toString(),
-                email: email.toString(),
-                phone: phone.toString(),
-                role: 'Worker',
-                location: '$municipality • Ward $ward',
+        return RefreshIndicator(
+          color: _UserTheme.green,
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
+            children: [
+              _SectionHeader(
+                title: 'Workers',
+                subtitle: 'Registered municipal field workers',
+                count: workers.length,
                 icon: Icons.engineering_rounded,
                 color: const Color(0xFFE49A2D),
-              );
-            }),
-          ],
+              ),
+              const SizedBox(height: 14),
+              _UserSearchBox(
+                hint: 'Search by name, email, phone or ward...',
+                onChanged: (value) {
+                  setState(() => searchQuery = value);
+                },
+              ),
+              const SizedBox(height: 16),
+              if (filtered.isEmpty)
+                const _EmptyState(
+                  title: 'No workers found',
+                  subtitle: 'Try changing your search keywords.',
+                  icon: Icons.engineering_outlined,
+                ),
+              ...filtered.map((item) {
+                final data = Map<String, dynamic>.from(item as Map);
+
+                final name = _userText(data['FullName'], 'Unknown Worker');
+                final email = _userText(data['Email'], 'No email');
+                final phone = _userText(data['Phone'], 'No phone');
+                final municipality =
+                _userText(data['Municipality'], 'Not specified');
+                final ward = _userText(data['WardNumber'], 'Not specified');
+
+                return _PersonCard(
+                  name: name,
+                  email: email,
+                  phone: phone,
+                  role: 'Worker',
+                  location: '$municipality • Ward $ward',
+                  icon: Icons.engineering_rounded,
+                  color: const Color(0xFFE49A2D),
+                );
+              }),
+            ],
+          ),
         );
       },
     );
@@ -978,7 +972,7 @@ class _WorkersTabState extends State<_WorkersTab> {
 }
 
 // ============================================================
-// OFFICERS TAB - ADMIN CAN APPROVE OR REJECT
+// OFFICERS TAB - SQL SERVER API
 // ============================================================
 
 class _OfficersTab extends StatefulWidget {
@@ -990,6 +984,19 @@ class _OfficersTab extends StatefulWidget {
 
 class _OfficersTabState extends State<_OfficersTab> {
   String searchQuery = '';
+  late Future<List<dynamic>> officersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    officersFuture = ApiService.getAdminUsers(role: 'officer');
+  }
+
+  Future<void> _refresh() async {
+    final future = ApiService.getAdminUsers(role: 'officer');
+    setState(() => officersFuture = future);
+    await future;
+  }
 
   // ----------------------------------------------------------
   // SHOW OFFICER DETAILS
@@ -1000,12 +1007,13 @@ class _OfficersTabState extends State<_OfficersTab> {
       Map<String, dynamic> data,
       String uid,
       ) async {
-    final name = data['name'] ?? 'Unknown Officer';
-    final email = data['email'] ?? 'No email';
-    final municipality = data['municipality'] ?? 'Not specified';
-    final ward = data['wardNumber'] ?? 'Not specified';
-    final phone = data['phone'] ?? 'No phone';
-    final approved = data['approved'] == true;
+    final name = _userText(data['FullName'], 'Unknown Officer');
+    final email = _userText(data['Email'], 'No email');
+    final municipality =
+    _userText(data['Municipality'], 'Not specified');
+    final ward = _userText(data['WardNumber'], 'Not specified');
+    final phone = _userText(data['Phone'], 'No phone');
+    final approved = _isApproved(data['Approved']);
 
     await showDialog(
       context: context,
@@ -1036,9 +1044,7 @@ class _OfficersTabState extends State<_OfficersTab> {
                         size: 24,
                       ),
                     ),
-
                     const SizedBox(width: 12),
-
                     const Expanded(
                       child: Text(
                         'Officer Details',
@@ -1049,7 +1055,6 @@ class _OfficersTabState extends State<_OfficersTab> {
                         ),
                       ),
                     ),
-
                     IconButton(
                       onPressed: () {
                         Navigator.pop(dialogContext);
@@ -1058,18 +1063,14 @@ class _OfficersTabState extends State<_OfficersTab> {
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 18),
-
-                _detailRow('Name', name.toString()),
-                _detailRow('Email', email.toString()),
-                _detailRow('Phone', phone.toString()),
-                _detailRow('Municipality', municipality.toString()),
-                _detailRow('Ward Number', ward.toString()),
+                _detailRow('Name', name),
+                _detailRow('Email', email),
+                _detailRow('Phone', phone),
+                _detailRow('Municipality', municipality),
+                _detailRow('Ward Number', ward),
                 _detailRow('User UID', uid),
-
                 const SizedBox(height: 15),
-
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -1084,9 +1085,7 @@ class _OfficersTabState extends State<_OfficersTab> {
                         approved
                             ? Icons.verified_rounded
                             : Icons.pending_actions_rounded,
-                        color: approved
-                            ? Colors.green
-                            : Colors.orange,
+                        color: approved ? Colors.green : Colors.orange,
                         size: 19,
                       ),
                       const SizedBox(width: 9),
@@ -1103,9 +1102,7 @@ class _OfficersTabState extends State<_OfficersTab> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 18),
-
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
@@ -1165,7 +1162,7 @@ class _OfficersTabState extends State<_OfficersTab> {
 
   Future<void> _changeApproval(
       BuildContext context,
-      DocumentReference<Map<String, dynamic>> reference,
+      String firebaseUID,
       String name,
       bool approve,
       ) async {
@@ -1201,9 +1198,8 @@ class _OfficersTabState extends State<_OfficersTab> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: approve
-                    ? _UserTheme.green
-                    : Colors.redAccent,
+                backgroundColor:
+                approve ? _UserTheme.green : Colors.redAccent,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
@@ -1219,7 +1215,15 @@ class _OfficersTabState extends State<_OfficersTab> {
     if (confirmed != true || !context.mounted) return;
 
     try {
-      await reference.update({'approved': approve});
+      await ApiService.updateOfficerApproval(
+        firebaseUID: firebaseUID,
+        approved: approve,
+      );
+
+      if (!context.mounted) return;
+
+      // Reload officers from SQL Server after the update.
+      await _refresh();
 
       if (!context.mounted) return;
 
@@ -1228,11 +1232,10 @@ class _OfficersTabState extends State<_OfficersTab> {
           content: Text(
             approve
                 ? '$name has been approved.'
-                : '$name has been rejected.',
+                : '$name approval has been revoked.',
           ),
-          backgroundColor: approve
-              ? _UserTheme.green
-              : Colors.orange.shade800,
+          backgroundColor:
+          approve ? _UserTheme.green : Colors.orange.shade800,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -1258,303 +1261,302 @@ class _OfficersTabState extends State<_OfficersTab> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('officers')
-          .snapshots(),
+    return FutureBuilder<List<dynamic>>(
+      future: officersFuture,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const _ErrorState(
-            message: 'Error loading officers. Check Firestore Rules.',
-          );
-        }
-
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(
-              color: _UserTheme.green,
-            ),
+            child: CircularProgressIndicator(color: _UserTheme.green),
           );
         }
 
-        final officers = snapshot.data?.docs ?? [];
+        if (snapshot.hasError) {
+          return _ErrorState(
+            message: 'Error loading officers: ${snapshot.error}',
+          );
+        }
 
-        final filteredOfficers = officers.where((document) {
-          final data = document.data();
+        final officers = snapshot.data ?? [];
+
+        final filtered = officers.where((item) {
+          final data = Map<String, dynamic>.from(item as Map);
           final query = searchQuery.toLowerCase().trim();
 
-          final name = (data['name'] ?? '').toString().toLowerCase();
-          final email = (data['email'] ?? '').toString().toLowerCase();
-          final phone = (data['phone'] ?? '').toString().toLowerCase();
-
+          final name = _userText(data['FullName'], '').toLowerCase();
+          final email = _userText(data['Email'], '').toLowerCase();
+          final phone = _userText(data['Phone'], '').toLowerCase();
           final municipality =
-          (data['municipality'] ?? '').toString().toLowerCase();
-
-          final ward =
-          (data['wardNumber'] ?? '').toString().toLowerCase();
+          _userText(data['Municipality'], '').toLowerCase();
+          final ward = _userText(data['WardNumber'], '').toLowerCase();
+          final uid = _userText(data['FirebaseUID'], '').toLowerCase();
 
           return name.contains(query) ||
               email.contains(query) ||
               phone.contains(query) ||
               municipality.contains(query) ||
               ward.contains(query) ||
-              document.id.toLowerCase().contains(query);
+              uid.contains(query);
         }).toList();
 
-        final pendingCount = officers.where((document) {
-          return document.data()['approved'] != true;
+        final pendingCount = officers.where((item) {
+          final data = Map<String, dynamic>.from(item as Map);
+          return !_isApproved(data['Approved']);
         }).length;
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
-          children: [
-            _SectionHeader(
-              title: 'Municipal Officers',
-              subtitle: 'Review and manage officer accounts',
-              count: officers.length,
-              icon: Icons.shield_rounded,
-              color: const Color(0xFF8061C9),
-            ),
-
-            const SizedBox(height: 12),
-
-            // PENDING APPROVAL SUMMARY
-            Container(
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFFFFF4DF),
-                    Color(0xFFFFE9C4),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: const Color(0xFFF6DCA9),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    height: 40,
-                    width: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.7),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.pending_actions_rounded,
-                      color: Color(0xFFD58A1F),
-                      size: 22,
-                    ),
-                  ),
-
-                  const SizedBox(width: 12),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Pending Approvals',
-                          style: TextStyle(
-                            color: Color(0xFF765019),
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '$pendingCount officer(s) awaiting review',
-                          style: const TextStyle(
-                            color: Color(0xFF99723A),
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  Text(
-                    '$pendingCount',
-                    style: const TextStyle(
-                      color: Color(0xFFD58A1F),
-                      fontSize: 25,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 14),
-
-            _UserSearchBox(
-              hint: 'Search by name, email, phone or UID...',
-              onChanged: (value) {
-                setState(() => searchQuery = value);
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            if (filteredOfficers.isEmpty)
-              const _EmptyState(
-                title: 'No officers found',
-                subtitle: 'Try changing your search keywords.',
-                icon: Icons.shield_outlined,
-              ),
-
-            ...filteredOfficers.map((document) {
-              final data = document.data();
-
-              final name = data['name'] ?? 'Unknown Officer';
-              final email = data['email'] ?? 'No email';
-              final phone = data['phone'] ?? 'No phone';
-
-              final municipality =
-                  data['municipality'] ?? 'Not specified';
-
-              final wardNumber =
-                  data['wardNumber'] ?? 'Not specified';
-
-              final approved = data['approved'] == true;
-
-              return _PersonCard(
-                name: name.toString(),
-                email: email.toString(),
-                phone: phone.toString(),
-                role: approved ? 'Approved Officer' : 'Pending Approval',
-                location: '$municipality • Ward $wardNumber',
+        return RefreshIndicator(
+          color: _UserTheme.green,
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
+            children: [
+              _SectionHeader(
+                title: 'Municipal Officers',
+                subtitle: 'Review and manage officer accounts',
+                count: officers.length,
                 icon: Icons.shield_rounded,
                 color: const Color(0xFF8061C9),
-                footer: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              const SizedBox(height: 12),
+
+              // PENDING APPROVAL SUMMARY
+              Container(
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0xFFFFF4DF),
+                      Color(0xFFFFE9C4),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFF6DCA9),
+                  ),
+                ),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          approved
-                              ? Icons.verified_rounded
-                              : Icons.schedule_rounded,
-                          color: approved
-                              ? Colors.green
-                              : Colors.orange,
-                          size: 15,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            approved
-                                ? 'Officer account approved'
-                                : 'Waiting for admin approval',
-                            style: TextStyle(
-                              color: approved
-                                  ? Colors.green.shade700
-                                  : Colors.orange.shade800,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Container(
+                      height: 40,
+                      width: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.pending_actions_rounded,
+                        color: Color(0xFFD58A1F),
+                        size: 22,
+                      ),
                     ),
-
-                    const SizedBox(height: 11),
-
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _UserTheme.green,
-                            side: const BorderSide(
-                              color: _UserTheme.border,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Pending Approvals',
+                            style: TextStyle(
+                              color: Color(0xFF765019),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          onPressed: () {
-                            _showOfficerDetails(
-                              context,
-                              data,
-                              document.id,
-                            );
-                          },
-                          icon: const Icon(
-                            Icons.visibility_outlined,
-                            size: 16,
-                          ),
-                          label: const Text(
-                            'Details',
-                            style: TextStyle(fontSize: 11),
-                          ),
-                        ),
-
-                        if (!approved)
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _UserTheme.green,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: () {
-                              _changeApproval(
-                                context,
-                                document.reference,
-                                name.toString(),
-                                true,
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                            ),
-                            label: const Text(
-                              'Approve',
-                              style: TextStyle(fontSize: 11),
+                          const SizedBox(height: 3),
+                          Text(
+                            '$pendingCount officer(s) awaiting review',
+                            style: const TextStyle(
+                              color: Color(0xFF99723A),
+                              fontSize: 10,
                             ),
                           ),
-
-                        if (approved)
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFEEEE),
-                              foregroundColor: Colors.redAccent,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: () {
-                              _changeApproval(
-                                context,
-                                document.reference,
-                                name.toString(),
-                                false,
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                            ),
-                            label: const Text(
-                              'Reject',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                          ),
-                      ],
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '$pendingCount',
+                      style: const TextStyle(
+                        color: Color(0xFFD58A1F),
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ],
                 ),
-              );
-            }),
-          ],
+              ),
+
+              const SizedBox(height: 14),
+              _UserSearchBox(
+                hint: 'Search by name, email, phone or UID...',
+                onChanged: (value) {
+                  setState(() => searchQuery = value);
+                },
+              ),
+              const SizedBox(height: 16),
+
+              if (filtered.isEmpty)
+                const _EmptyState(
+                  title: 'No officers found',
+                  subtitle: 'Try changing your search keywords.',
+                  icon: Icons.shield_outlined,
+                ),
+
+              ...filtered.map((item) {
+                final data = Map<String, dynamic>.from(item as Map);
+
+                final uid = _userText(data['FirebaseUID'], '');
+                final name = _userText(
+                  data['FullName'],
+                  'Unknown Officer',
+                );
+                final email = _userText(data['Email'], 'No email');
+                final phone = _userText(data['Phone'], 'No phone');
+                final municipality = _userText(
+                  data['Municipality'],
+                  'Not specified',
+                );
+                final wardNumber = _userText(
+                  data['WardNumber'],
+                  'Not specified',
+                );
+                final approved = _isApproved(data['Approved']);
+
+                return _PersonCard(
+                  name: name,
+                  email: email,
+                  phone: phone,
+                  role: approved ? 'Approved Officer' : 'Pending Approval',
+                  location: '$municipality • Ward $wardNumber',
+                  icon: Icons.shield_rounded,
+                  color: const Color(0xFF8061C9),
+                  footer: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            approved
+                                ? Icons.verified_rounded
+                                : Icons.schedule_rounded,
+                            color: approved
+                                ? Colors.green
+                                : Colors.orange,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              approved
+                                  ? 'Officer account approved'
+                                  : 'Waiting for admin approval',
+                              style: TextStyle(
+                                color: approved
+                                    ? Colors.green.shade700
+                                    : Colors.orange.shade800,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 11),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _UserTheme.green,
+                              side: const BorderSide(
+                                color: _UserTheme.border,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () {
+                              _showOfficerDetails(
+                                context,
+                                data,
+                                uid,
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.visibility_outlined,
+                              size: 16,
+                            ),
+                            label: const Text(
+                              'Details',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                          if (!approved)
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _UserTheme.green,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: uid.isEmpty
+                                  ? null
+                                  : () {
+                                _changeApproval(
+                                  context,
+                                  uid,
+                                  name,
+                                  true,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.check_rounded,
+                                size: 16,
+                              ),
+                              label: const Text(
+                                'Approve',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          if (approved)
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFFFEEEE),
+                                foregroundColor: Colors.redAccent,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: uid.isEmpty
+                                  ? null
+                                  : () {
+                                _changeApproval(
+                                  context,
+                                  uid,
+                                  name,
+                                  false,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                              ),
+                              label: const Text(
+                                'Reject',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
         );
       },
     );

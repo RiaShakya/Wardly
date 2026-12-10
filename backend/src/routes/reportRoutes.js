@@ -233,6 +233,69 @@ router.get('/my', verifyToken, async (req, res) => {
   }
 });
 
+
+// --------------------------------------------------
+// ADMIN: GET ALL REPORTS SYSTEM-WIDE
+// GET /api/reports/admin
+// --------------------------------------------------
+
+router.get('/admin', verifyToken, async (req, res) => {
+  try {
+    const uid = getUid(req);
+
+    // Verify Firebase Admin custom claim.
+    if (req.user?.admin !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Administrator access required.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    // Verify the administrator's SQL Server profile too.
+    const adminResult = await pool.request()
+      .input('uid', sql.NVarChar(128), uid)
+      .query(`
+        SELECT FirebaseUID, Role, Approved
+        FROM Users
+        WHERE FirebaseUID = @uid
+      `);
+
+    if (
+      adminResult.recordset.length === 0 ||
+      String(adminResult.recordset[0].Role).toLowerCase() !== 'admin' ||
+      !isApproved(adminResult.recordset[0].Approved)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Approved administrator account required.',
+      });
+    }
+
+    // Admin can see reports across every municipality and ward.
+    const result = await pool.request().query(`
+      ${reportWithWorkerSql}
+      ORDER BY r.CreatedAt DESC
+    `);
+
+    return res.json({
+      success: true,
+      count: result.recordset.length,
+      reports: result.recordset,
+    });
+
+  } catch (error) {
+    console.error('Get Admin reports error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve system-wide reports.',
+    });
+  }
+});
+
+
 // --------------------------------------------------
 // OFFICER: GET REPORTS FOR THEIR OWN WARD
 // GET /api/reports/officer

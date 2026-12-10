@@ -3,6 +3,7 @@ const express = require('express');
 const { connectDB, sql } = require('../config/db');
 const verifyToken = require('../middleware/authMiddleware');
 const { createNotification } = require('../services/notificationService');
+const { auth } = require('../config/firebaseAdmin');
 
 const router = express.Router();
 
@@ -37,6 +38,41 @@ async function sendNotification(notification) {
 }
 
 // ==================================================
+// CHECK APPROVED ADMIN
+// ==================================================
+
+async function getApprovedAdmin(req) {
+  const uid = getUserId(req);
+
+  if (!uid || req.user?.admin !== true) {
+    return null;
+  }
+
+  const pool = await connectDB();
+
+  const result = await pool.request()
+    .input('uid', sql.NVarChar(128), uid)
+    .query(`
+      SELECT FirebaseUID, Role, Approved
+      FROM Users
+      WHERE FirebaseUID = @uid
+    `);
+
+  if (result.recordset.length === 0) return null;
+
+  const admin = result.recordset[0];
+
+  if (
+    String(admin.Role || '').toLowerCase() !== 'admin' ||
+    !isApproved(admin.Approved)
+  ) {
+    return null;
+  }
+
+  return admin;
+}
+
+// ==================================================
 // CHECK APPROVED OFFICER
 // ==================================================
 
@@ -49,6 +85,8 @@ async function getApprovedOfficer(uid) {
       SELECT
         FirebaseUID,
         FullName,
+        Email,
+        Phone,
         Role,
         Municipality,
         WardNumber,
@@ -62,7 +100,7 @@ async function getApprovedOfficer(uid) {
   const officer = result.recordset[0];
 
   if (
-    String(officer.Role).toLowerCase() !== 'officer' ||
+    String(officer.Role || '').toLowerCase() !== 'officer' ||
     !isApproved(officer.Approved)
   ) {
     return null;
@@ -995,7 +1033,302 @@ router.get('/available', verifyToken, async (req, res) => {
 });
 
 // ==================================================
+// ADMIN: CREATE WORKER
+// POST /api/workers/admin/workers
+// ==================================================
+
+router.post('/admin/workers', verifyToken, async (req, res) => {
+  let firebaseUser = null;
+
+  try {
+    // Verify administrator access.
+    const admin = await getApprovedAdmin(req);
+
+    if (!admin) {
+      return res.status(403).json({
+        success: false,
+        message: 'Admin access required.',
+      });
+    }
+
+    const {
+      fullName,
+      email,
+      password,
+      phone,
+      municipality,
+      wardNumber,
+    } = req.body;
+
+    // Validate required fields.
+    if (
+      !fullName?.trim() ||
+      !email?.trim() ||
+      !password ||
+      !phone?.trim() ||
+      !municipality?.trim() ||
+      wardNumber === undefined ||
+      wardNumber === null ||
+      !String(wardNumber).trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please complete all worker details.',
+      });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must contain at least 6 characters.',
+      });
+    }
+
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+    const cleanMunicipality = municipality.trim();
+    const cleanWard = String(wardNumber).trim();
+
+    const pool = await connectDB();
+
+    // Check whether this email already exists in SQL.
+    const existingUser = await pool.request()
+      .input('email', sql.NVarChar(255), cleanEmail)
+      .query(`
+        SELECT FirebaseUID
+        FROM Users
+        WHERE LOWER(Email) = @email
+      `);
+
+    if (existingUser.recordset.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this email already exists.',
+      });
+    }
+
+    // Create the Firebase Authentication account.
+    firebaseUser = await auth.createUser({
+      email: cleanEmail,
+      password: password,
+      displayName: cleanName,
+      phoneNumber: undefined,
+      disabled: false,
+    });
+
+    // Save the worker profile in SQL Server.
+    await pool.request()
+      .input('uid', sql.NVarChar(128), firebaseUser.uid)
+      .input('name', sql.NVarChar(255), cleanName)
+      .input('email', sql.NVarChar(255), cleanEmail)
+      .input('phone', sql.NVarChar(30), cleanPhone)
+      .input('municipality', sql.NVarChar(150), cleanMunicipality)
+      .input('wardNumber', sql.NVarChar(30), cleanWard)
+      .query(`
+        INSERT INTO Users (
+          FirebaseUID,
+          FullName,
+          Email,
+          Phone,
+          Role,
+          Municipality,
+          WardNumber,
+          Approved,
+          CreatedAt,
+          UpdatedAt
+        )
+        VALUES (
+          @uid,
+          @name,
+          @email,
+          @phone,
+          'worker',
+          @municipality,
+          @wardNumber,
+          1,
+          SYSUTCDATETIME(),
+          SYSUTCDATETIME()
+        )
+      `);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Worker account created successfully.',
+      worker: {
+        workerId: firebaseUser.uid,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        municipality: cleanMunicipality,
+        wardNumber: cleanWard,
+        isActive: true,
+      },
+    });
+
+  } catch (error) {
+    console.error('Admin create worker error:', error);
+
+    // If SQL insertion fails, remove the Firebase account
+    // to prevent an orphaned Authentication account.
+    if (firebaseUser?.uid) {
+      try {
+        await auth.deleteUser(firebaseUser.uid);
+      } catch (rollbackError) {
+        console.error(
+          'Firebase worker rollback error:',
+          rollbackError.message
+        );
+      }
+    }
+
+    if (error.code === 'auth/email-already-exists') {
+      return res.status(409).json({
+        success: false,
+        message: 'This email is already registered in Firebase.',
+      });
+    }
+
+    if (error.code === 'auth/invalid-password') {
+      return res.status(400).json({
+        success: false,
+        message: 'The password does not meet Firebase requirements.',
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to create worker account.',
+    });
+  }
+});
+
+// ==================================================
 // EXPORT ROUTER
 // ==================================================
+
+
+// ==================================================
+// ADMIN: GET ALL WORKERS
+// GET /api/workers/admin/workers
+// ==================================================
+
+router.get('/admin/workers', verifyToken, async (req, res) => {
+  try {
+    const admin = await getApprovedAdmin(req);
+
+    if (!admin) {
+      return res.status(403).json({
+        success: false,
+        message: 'Admin access required.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    const result = await pool.request().query(`
+      SELECT
+        FirebaseUID AS id,
+        FirebaseUID AS workerId,
+        FullName AS name,
+        Email AS email,
+        Phone AS phone,
+        Municipality AS municipality,
+        WardNumber AS wardNumber,
+        Approved AS isActive,
+        CreatedAt AS createdAt
+      FROM Users
+      WHERE LOWER(Role) = 'worker'
+      ORDER BY FullName ASC
+    `);
+
+    return res.status(200).json({
+      success: true,
+      workers: result.recordset,
+    });
+
+  } catch (error) {
+    console.error('Admin get workers error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve workers.',
+    });
+  }
+});
+
+
+// ==================================================
+// ADMIN: ACTIVATE OR DEACTIVATE WORKER
+// PATCH /api/workers/admin/workers/:workerId/status
+// ==================================================
+
+router.patch(
+  '/admin/workers/:workerId/status',
+  verifyToken,
+  async (req, res) => {
+    try {
+      const admin = await getApprovedAdmin(req);
+
+      if (!admin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Admin access required.',
+        });
+      }
+
+      const workerId = req.params.workerId;
+      const { isActive } = req.body;
+
+      if (typeof isActive !== 'boolean') {
+        return res.status(400).json({
+          success: false,
+          message: 'Please provide a valid worker status.',
+        });
+      }
+
+      const pool = await connectDB();
+
+      const result = await pool.request()
+        .input('workerId', sql.NVarChar(128), workerId)
+        .input('isActive', sql.Bit, isActive)
+        .query(`
+          UPDATE Users
+          SET
+            Approved = @isActive,
+            UpdatedAt = SYSUTCDATETIME()
+          OUTPUT
+            INSERTED.FirebaseUID AS workerId,
+            INSERTED.FullName AS name,
+            INSERTED.Approved AS isActive
+          WHERE FirebaseUID = @workerId
+            AND LOWER(Role) = 'worker'
+        `);
+
+      if (result.recordset.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Worker not found.',
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: isActive
+          ? 'Worker activated successfully.'
+          : 'Worker deactivated successfully.',
+        worker: result.recordset[0],
+      });
+
+    } catch (error) {
+      console.error('Admin update worker status error:', error);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to update worker status.',
+      });
+    }
+  }
+);
 
 module.exports = router;

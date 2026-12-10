@@ -1,5 +1,4 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 class AdminReportDetailsScreen extends StatelessWidget {
@@ -18,13 +17,30 @@ class AdminReportDetailsScreen extends StatelessWidget {
   static const Color pageColor = Color(0xFFF3F7F5);
   static const Color textColor = Color(0xFF202B27);
 
-  String formatDate(dynamic timestamp) {
-    if (timestamp is Timestamp) {
-      final date = timestamp.toDate();
-      return '${date.day}/${date.month}/${date.year}';
+  // Read SQL Server fields regardless of capitalization.
+  dynamic field(String name) {
+    for (final entry in report.entries) {
+      if (entry.key.toString().toLowerCase() == name.toLowerCase()) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  String formatDate(dynamic value) {
+    if (value == null) return 'Date unavailable';
+
+    DateTime? date;
+
+    if (value is DateTime) {
+      date = value;
+    } else {
+      date = DateTime.tryParse(value.toString());
     }
 
-    return 'Date unavailable';
+    if (date == null) return 'Date unavailable';
+
+    return '${date.day}/${date.month}/${date.year}';
   }
 
   Color getStatusColor(String status) {
@@ -79,21 +95,19 @@ class AdminReportDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = report['title']?.toString() ?? 'Untitled Report';
-    final category =
-        report['category']?.toString() ?? 'Uncategorized';
-    final location =
-        report['location']?.toString() ?? 'Not specified';
+    final title = field('title')?.toString() ?? 'Untitled Report';
+    final category = field('category')?.toString() ?? 'Uncategorized';
+    final location = field('location')?.toString() ?? 'Not specified';
     final description =
-        report['description']?.toString() ??
-            'No description provided.';
-    final status = report['status']?.toString() ?? 'Pending';
-    final imageUrl = report['imageUrl']?.toString() ?? '';
+        field('description')?.toString() ?? 'No description provided.';
+    final status = field('status')?.toString() ?? 'Pending';
+    final imageUrl = (field('imageUrl') ?? field('ImageURL'))?.toString() ?? '';
     final municipality =
-        report['municipality']?.toString() ?? 'Not specified';
+        field('municipality')?.toString() ?? 'Not specified';
     final municipalityId =
-        report['municipalityId']?.toString() ?? 'Not available';
-    final wardNumber = report['wardNumber']?.toString() ?? '';
+        field('municipalityId')?.toString() ?? 'Not available';
+    final wardNumber = field('wardNumber')?.toString() ?? '';
+    final createdAt = field('createdAt');
 
     final statusColor = getStatusColor(status);
 
@@ -101,8 +115,6 @@ class AdminReportDetailsScreen extends StatelessWidget {
       backgroundColor: pageColor,
       body: CustomScrollView(
         slivers: [
-          // ================= HEADER =================
-
           SliverAppBar(
             pinned: true,
             expandedHeight: 280,
@@ -124,11 +136,9 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       ? Image.network(
                     imageUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        imagePlaceholder(),
+                    errorBuilder: (_, __, ___) => imagePlaceholder(),
                   )
                       : imagePlaceholder(),
-
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -141,14 +151,12 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-
                   Positioned(
                     left: 22,
                     right: 22,
                     bottom: 24,
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -157,8 +165,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: green,
-                            borderRadius:
-                            BorderRadius.circular(30),
+                            borderRadius: BorderRadius.circular(30),
                           ),
                           child: const Text(
                             'WARDLY  •  ADMINISTRATION',
@@ -195,16 +202,12 @@ class AdminReportDetailsScreen extends StatelessWidget {
             ),
           ),
 
-          // ================= REPORT CONTENT =================
-
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // STATUS AND CATEGORY
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -223,8 +226,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: statusColor.withOpacity(0.10),
-                            borderRadius:
-                            BorderRadius.circular(30),
+                            borderRadius: BorderRadius.circular(30),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -261,10 +263,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 20),
-
-                  // REPORT TITLE
 
                   const Text(
                     'REPORT TITLE',
@@ -275,9 +274,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       letterSpacing: 1.1,
                     ),
                   ),
-
                   const SizedBox(height: 8),
-
                   Text(
                     title,
                     style: const TextStyle(
@@ -287,17 +284,13 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       color: textColor,
                     ),
                   ),
-
                   const SizedBox(height: 26),
-
-                  // INCIDENT AREA
 
                   sectionTitle(
                     'Incident Area',
                     subtitle:
                     'Municipality and ward where the incident occurred',
                   ),
-
                   const SizedBox(height: 12),
 
                   Container(
@@ -311,19 +304,16 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       ),
                     ),
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: Colors.white,
-                                borderRadius:
-                                BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: const Icon(
                                 Icons.location_city_outlined,
@@ -334,8 +324,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
-                                crossAxisAlignment:
-                                CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Text(
                                     'MUNICIPALITY',
@@ -360,22 +349,19 @@ class AdminReportDetailsScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 18),
                         const Divider(
                           color: Color(0xFFD3E5DB),
                           height: 1,
                         ),
                         const SizedBox(height: 16),
-
                         Row(
                           children: [
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: Colors.white,
-                                borderRadius:
-                                BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: const Icon(
                                 Icons.location_on_outlined,
@@ -385,8 +371,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                             ),
                             const SizedBox(width: 12),
                             Column(
-                              crossAxisAlignment:
-                              CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
                                   'WARD NUMBER',
@@ -412,9 +397,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 14),
-
                         Text(
                           'Municipality ID: $municipalityId',
                           style: const TextStyle(
@@ -427,8 +410,6 @@ class AdminReportDetailsScreen extends StatelessWidget {
                   ),
 
                   const SizedBox(height: 22),
-
-                  // LOCATION AND SUBMISSION DATE
 
                   LayoutBuilder(
                     builder: (context, constraints) {
@@ -443,7 +424,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       final dateCard = _InfoCard(
                         icon: Icons.calendar_month_outlined,
                         title: 'Submitted',
-                        value: formatDate(report['createdAt']),
+                        value: formatDate(createdAt),
                       );
 
                       if (isNarrow) {
@@ -457,8 +438,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       }
 
                       return Row(
-                        crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: locationCard),
                           const SizedBox(width: 12),
@@ -470,13 +450,10 @@ class AdminReportDetailsScreen extends StatelessWidget {
 
                   const SizedBox(height: 26),
 
-                  // DESCRIPTION
-
                   sectionTitle(
                     'Description',
                     subtitle: 'Details provided with this report',
                   ),
-
                   const SizedBox(height: 12),
 
                   Container(
@@ -501,8 +478,6 @@ class AdminReportDetailsScreen extends StatelessWidget {
 
                   const SizedBox(height: 24),
 
-                  // REPORT ID
-
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(17),
@@ -511,8 +486,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
@@ -533,9 +507,7 @@ class AdminReportDetailsScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 12),
-
                         SelectableText(
                           reportId,
                           style: const TextStyle(
@@ -547,7 +519,6 @@ class AdminReportDetailsScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 30),
                 ],
               ),

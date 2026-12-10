@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../shared/services/api_service.dart';
+import '../../shared/services/auth_services.dart';
 
 import 'admin_users_screen.dart';
 import 'admin_projects_screen.dart';
@@ -11,7 +12,10 @@ import 'admin_settings_screen.dart';
 import 'admin_help_support_screen.dart';
 import 'admin_workers_screen.dart';
 import 'admin_notices_screen.dart';
-import '../../shared/services/auth_services.dart';
+
+// ======================================================
+// ADMIN DASHBOARD
+// ======================================================
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -108,39 +112,59 @@ class _HomePageState extends State<_HomePage> {
   static const Color green = Color(0xFF087F5B);
   static const Color darkGreen = Color(0xFF064E3B);
 
-  final FirebaseFirestore db = FirebaseFirestore.instance;
-
-  String selectedMunicipalityId = 'all';
+  String selectedMunicipality = 'all';
   String selectedWard = 'all';
 
-  bool matchesArea(
-      Map<String, dynamic> data, {
-        required String municipalityId,
-        required String municipalityName,
-        required String ward,
-      }) {
-    if (municipalityId != 'all') {
-      final recordMunicipalityId =
-          data['municipalityId']?.toString() ?? '';
+  late Future<Map<String, dynamic>> _dashboardFuture;
 
-      final recordMunicipality =
-          data['municipality']?.toString() ?? '';
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+  }
 
-      final matchesMunicipality =
-          recordMunicipalityId == municipalityId ||
-              recordMunicipality == municipalityName;
+  // ======================================================
+  // LOAD DASHBOARD DATA FROM SQL SERVER API
+  // ======================================================
 
-      if (!matchesMunicipality) return false;
+  void _loadDashboard() {
+    _dashboardFuture = ApiService.getAdminDashboard(
+      municipality: selectedMunicipality,
+      ward: selectedWard,
+    );
+  }
+
+  void _refreshDashboard() {
+    setState(() {
+      _loadDashboard();
+    });
+  }
+
+  int _number(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) {
+      return value;
     }
 
-    if (ward != 'all') {
-      final recordWard =
-          data['wardNumber']?.toString() ?? '';
-
-      if (recordWard != ward) return false;
+    if (value is Map) {
+      return Map<String, dynamic>.from(value);
     }
 
-    return true;
+    return {};
+  }
+
+  List<Map<String, dynamic>> _asMapList(dynamic value) {
+    if (value is! List) return [];
+
+    return value
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   @override
@@ -221,50 +245,76 @@ class _HomePageState extends State<_HomePage> {
   // ======================================================
 
   Widget _buildDashboardData() {
-    return StreamBuilder<
-        QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('municipalities')
-          .orderBy('name')
-          .snapshots(),
-      builder: (context, municipalitySnapshot) {
-        if (municipalitySnapshot.hasError) {
-          return const Text(
-            'Could not load municipalities. Check Firestore permissions.',
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _dashboardFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _buildErrorCard(
+            'Could not load dashboard data.',
           );
         }
 
-        if (!municipalitySnapshot.hasData) {
+        if (!snapshot.hasData) {
           return const Center(
-            child: CircularProgressIndicator(color: green),
+            child: Padding(
+              padding: EdgeInsets.all(25),
+              child: CircularProgressIndicator(
+                color: green,
+              ),
+            ),
           );
         }
 
-        final municipalities =
-            municipalitySnapshot.data!.docs;
+        final response = snapshot.data!;
 
-        QueryDocumentSnapshot<Map<String, dynamic>>?
-        selectedMunicipality;
+        final municipalities = _asMapList(
+          response['municipalities'],
+        );
 
-        for (final doc in municipalities) {
-          if (doc.id == selectedMunicipalityId) {
-            selectedMunicipality = doc;
-            break;
+        final allWards = _asMapList(
+          response['wards'],
+        );
+
+        final statistics = _asMap(
+          response['statistics'],
+        );
+
+        final municipalityNames = municipalities
+            .map((item) => item['Name']?.toString() ?? '')
+            .where((name) => name.isNotEmpty)
+            .toList();
+
+        final safeMunicipality =
+        municipalityNames.contains(selectedMunicipality)
+            ? selectedMunicipality
+            : 'all';
+
+        final municipalityWards = safeMunicipality == 'all'
+            ? <String>[]
+            : allWards
+            .where((item) {
+          return item['Municipality']?.toString() ==
+              safeMunicipality;
+        })
+            .map((item) {
+          return item['WardNumber']?.toString() ?? '';
+        })
+            .where((ward) => ward.isNotEmpty)
+            .toSet()
+            .toList();
+
+        municipalityWards.sort((a, b) {
+          final aNumber = int.tryParse(a);
+          final bNumber = int.tryParse(b);
+
+          if (aNumber != null && bNumber != null) {
+            return aNumber.compareTo(bNumber);
           }
-        }
 
-        final municipalityName =
-            selectedMunicipality?.data()['name']
-                ?.toString() ??
-                '';
+          return a.compareTo(b);
+        });
 
-        final rawWards =
-        selectedMunicipality?.data()['wards'];
-
-        final wards = rawWards is List
-            ? rawWards.map((ward) => ward.toString()).toList()
-            : <String>[];
-
-        final safeWard = wards.contains(selectedWard)
+        final safeWard = municipalityWards.contains(selectedWard)
             ? selectedWard
             : 'all';
 
@@ -292,11 +342,15 @@ class _HomePageState extends State<_HomePage> {
                 TextButton.icon(
                   onPressed: () {
                     setState(() {
-                      selectedMunicipalityId = 'all';
+                      selectedMunicipality = 'all';
                       selectedWard = 'all';
+                      _loadDashboard();
                     });
                   },
-                  icon: const Icon(Icons.refresh, size: 17),
+                  icon: const Icon(
+                    Icons.refresh,
+                    size: 17,
+                  ),
                   label: const Text('Reset'),
                 ),
               ],
@@ -305,11 +359,7 @@ class _HomePageState extends State<_HomePage> {
             const SizedBox(height: 10),
 
             DropdownButtonFormField<String>(
-              initialValue: municipalities.any(
-                    (doc) => doc.id == selectedMunicipalityId,
-              )
-                  ? selectedMunicipalityId
-                  : 'all',
+              value: safeMunicipality,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: 'Select Municipality',
@@ -334,13 +384,9 @@ class _HomePageState extends State<_HomePage> {
                   value: 'all',
                   child: Text('All Municipalities'),
                 ),
-                ...municipalities.map((doc) {
-                  final name =
-                      doc.data()['name']?.toString() ??
-                          'Unnamed';
-
+                ...municipalityNames.map((name) {
                   return DropdownMenuItem(
-                    value: doc.id,
+                    value: name,
                     child: Text(
                       name,
                       overflow: TextOverflow.ellipsis,
@@ -352,8 +398,9 @@ class _HomePageState extends State<_HomePage> {
                 if (value == null) return;
 
                 setState(() {
-                  selectedMunicipalityId = value;
+                  selectedMunicipality = value;
                   selectedWard = 'all';
+                  _loadDashboard();
                 });
               },
             ),
@@ -361,7 +408,7 @@ class _HomePageState extends State<_HomePage> {
             const SizedBox(height: 12),
 
             DropdownButtonFormField<String>(
-              initialValue: safeWard,
+              value: safeWard,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: 'Select Ward',
@@ -386,25 +433,26 @@ class _HomePageState extends State<_HomePage> {
                   value: 'all',
                   child: Text('All Wards'),
                 ),
-                ...wards.map((ward) {
+                ...municipalityWards.map((ward) {
                   return DropdownMenuItem(
                     value: ward,
                     child: Text('Ward $ward'),
                   );
                 }),
               ],
-              onChanged: selectedMunicipalityId == 'all'
+              onChanged: safeMunicipality == 'all'
                   ? null
                   : (value) {
                 if (value == null) return;
 
                 setState(() {
                   selectedWard = value;
+                  _loadDashboard();
                 });
               },
             ),
 
-            if (selectedMunicipalityId == 'all')
+            if (safeMunicipality == 'all')
               Padding(
                 padding: const EdgeInsets.only(top: 7),
                 child: Text(
@@ -419,8 +467,8 @@ class _HomePageState extends State<_HomePage> {
             const SizedBox(height: 20),
 
             _buildStatistics(
-              municipalityId: selectedMunicipalityId,
-              municipalityName: municipalityName,
+              statistics: statistics,
+              municipality: safeMunicipality,
               ward: safeWard,
             ),
           ],
@@ -429,325 +477,186 @@ class _HomePageState extends State<_HomePage> {
     );
   }
 
-  // ======================================================
-  // LIVE STATISTICS
-  // ======================================================
-
-  Widget _buildStatistics({
-    required String municipalityId,
-    required String municipalityName,
-    required String ward,
-  }) {
-    return StreamBuilder<
-        QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('users').snapshots(),
-      builder: (context, usersSnapshot) {
-        return StreamBuilder<
-            QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('officers').snapshots(),
-          builder: (context, officersSnapshot) {
-            return StreamBuilder<
-                QuerySnapshot<Map<String, dynamic>>>(
-              stream: db.collection('workers').snapshots(),
-              builder: (context, workersSnapshot) {
-                return StreamBuilder<
-                    QuerySnapshot<Map<String, dynamic>>>(
-                  stream: db.collection('projects').snapshots(),
-                  builder: (context, projectsSnapshot) {
-                    return StreamBuilder<
-                        QuerySnapshot<Map<String, dynamic>>>(
-                      stream: db.collection('notices').snapshots(),
-                      builder: (context, noticesSnapshot) {
-                        return StreamBuilder<
-                            QuerySnapshot<Map<String, dynamic>>>(
-                          stream: db.collection('reports').snapshots(),
-                          builder: (context, reportsSnapshot) {
-                            final snapshots = [
-                              usersSnapshot,
-                              officersSnapshot,
-                              workersSnapshot,
-                              projectsSnapshot,
-                              noticesSnapshot,
-                              reportsSnapshot,
-                            ];
-
-                            if (snapshots.any(
-                                  (snapshot) => snapshot.hasError,
-                            )) {
-                              return const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text(
-                                  'Unable to load dashboard statistics. '
-                                      'Check your Firestore permissions.',
-                                  textAlign: TextAlign.center,
-                                ),
-                              );
-                            }
-
-                            if (snapshots.any(
-                                  (snapshot) => !snapshot.hasData,
-                            )) {
-                              return const Center(
-                                child: CircularProgressIndicator(
-                                  color: green,
-                                ),
-                              );
-                            }
-
-                            bool inArea(
-                                Map<String, dynamic> data,
-                                ) {
-                              return matchesArea(
-                                data,
-                                municipalityId: municipalityId,
-                                municipalityName: municipalityName,
-                                ward: ward,
-                              );
-                            }
-
-                            // CITIZENS
-                            final citizens = usersSnapshot
-                                .data!.docs
-                                .where((doc) {
-                              final data = doc.data();
-
-                              return data['role'] == 'citizen' &&
-                                  inArea(data);
-                            }).length;
-
-                            // OFFICERS
-                            final officers = officersSnapshot
-                                .data!.docs
-                                .where((doc) =>
-                                inArea(doc.data()))
-                                .length;
-
-                            // WORKERS
-                            final filteredWorkers = workersSnapshot
-                                .data!.docs
-                                .where((doc) =>
-                                inArea(doc.data()))
-                                .toList();
-
-                            final totalWorkers =
-                                filteredWorkers.length;
-
-                            final inactiveWorkers =
-                                filteredWorkers.where((doc) {
-                                  return doc.data()['isActive'] == false;
-                                }).length;
-
-                            final activeWorkers =
-                                totalWorkers - inactiveWorkers;
-
-                            // PROJECTS
-                            final totalProjects = projectsSnapshot
-                                .data!.docs
-                                .where((doc) =>
-                                inArea(doc.data()))
-                                .length;
-
-                            // PUBLISHED NOTICES
-                            final publishedNotices = noticesSnapshot
-                                .data!.docs
-                                .where((doc) {
-                              final data = doc.data();
-
-                              final status = data['status']
-                                  ?.toString()
-                                  .trim()
-                                  .toLowerCase() ??
-                                  '';
-
-                              return status == 'published' &&
-                                  inArea(data);
-                            }).length;
-
-                            // REPORTS
-                            final filteredReports = reportsSnapshot
-                                .data!.docs
-                                .where((doc) =>
-                                inArea(doc.data()))
-                                .toList();
-
-                            final totalReports =
-                                filteredReports.length;
-
-                            int countStatus(String status) {
-                              return filteredReports.where((doc) {
-                                return (doc.data()['status']
-                                    ?.toString()
-                                    .trim()
-                                    .toLowerCase() ??
-                                    '') ==
-                                    status.toLowerCase();
-                              }).length;
-                            }
-
-                            final pendingReports =
-                            countStatus('Pending');
-
-                            final inProgressReports =
-                            countStatus('In Progress');
-
-                            final resolvedReports =
-                            countStatus('Resolved');
-
-                            final rejectedReports =
-                            countStatus('Rejected');
-
-                            final areaLabel =
-                            municipalityId == 'all'
-                                ? 'All Municipalities'
-                                : ward == 'all'
-                                ? municipalityName
-                                : '$municipalityName • Ward $ward';
-
-                            return Column(
-                              children: [
-                                // ONLY FOUR OVERVIEW CARDS
-                                GridView.count(
-                                  crossAxisCount: 2,
-                                  shrinkWrap: true,
-                                  physics:
-                                  const NeverScrollableScrollPhysics(),
-                                  crossAxisSpacing: 14,
-                                  mainAxisSpacing: 14,
-                                  childAspectRatio: 1.4,
-                                  children: [
-                                    _StatCard(
-                                      title: 'Total Citizens',
-                                      value: citizens.toString(),
-                                      icon: Icons.people_alt_rounded,
-                                      color: const Color(0xFF3478F6),
-                                      lightColor:
-                                      const Color(0xFFEAF1FF),
-                                    ),
-                                    _StatCard(
-                                      title: 'Total Officers',
-                                      value: officers.toString(),
-                                      icon: Icons.badge_rounded,
-                                      color: const Color(0xFF159B70),
-                                      lightColor:
-                                      const Color(0xFFE2F6EF),
-                                    ),
-                                    _StatCard(
-                                      title: 'Total Workers',
-                                      value: totalWorkers.toString(),
-                                      icon: Icons.engineering_rounded,
-                                      color: const Color(0xFF8B5CF6),
-                                      lightColor:
-                                      const Color(0xFFF0EAFE),
-                                    ),
-                                    _StatCard(
-                                      title: 'Total Reports',
-                                      value: totalReports.toString(),
-                                      icon: Icons.assignment_rounded,
-                                      color: const Color(0xFF9B59B6),
-                                      lightColor:
-                                      const Color(0xFFF3EAFE),
-                                    ),
-                                  ],
-                                ),
-
-                                const SizedBox(height: 12),
-
-                                Text(
-                                  municipalityId == 'all'
-                                      ? 'Showing system-wide statistics'
-                                      : ward == 'all'
-                                      ? 'Showing $municipalityName statistics'
-                                      : 'Showing $municipalityName • Ward $ward',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade600,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 16),
-
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: OutlinedButton.icon(
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) =>
-                                              _DashboardDetailsScreen(
-                                                activeWorkers:
-                                                activeWorkers,
-                                                inactiveWorkers:
-                                                inactiveWorkers,
-                                                totalProjects:
-                                                totalProjects,
-                                                publishedNotices:
-                                                publishedNotices,
-                                                pendingReports:
-                                                pendingReports,
-                                                inProgressReports:
-                                                inProgressReports,
-                                                resolvedReports:
-                                                resolvedReports,
-                                                rejectedReports:
-                                                rejectedReports,
-                                                areaLabel: areaLabel,
-                                              ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.analytics_outlined,
-                                    ),
-                                    label: const Text(
-                                      'See All Statistics',
-                                    ),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: green,
-                                      side: const BorderSide(
-                                        color: green,
-                                      ),
-                                      padding:
-                                      const EdgeInsets.symmetric(
-                                        vertical: 14,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                        BorderRadius.circular(13),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
+  Widget _buildErrorCard(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            color: Colors.redAccent,
+            size: 30,
+          ),
+          const SizedBox(height: 9),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _refreshDashboard,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try Again'),
+          ),
+        ],
+      ),
     );
   }
 
   // ======================================================
-  // LIVE RECENT ACTIVITY
+  // SQL SERVER STATISTICS
+  // ======================================================
+
+  Widget _buildStatistics({
+    required Map<String, dynamic> statistics,
+    required String municipality,
+    required String ward,
+  }) {
+    final citizens = _number(statistics['TotalCitizens']);
+    final officers = _number(statistics['TotalOfficers']);
+    final totalWorkers = _number(statistics['TotalWorkers']);
+    final approvedWorkers = _number(
+      statistics['ApprovedWorkers'],
+    );
+    final pendingWorkers = _number(
+      statistics['PendingWorkers'],
+    );
+
+    final totalReports = _number(statistics['TotalReports']);
+    final totalProjects = _number(statistics['TotalProjects']);
+    final totalNotices = _number(statistics['TotalNotices']);
+
+    final pendingReports = _number(
+      statistics['PendingReports'],
+    );
+    final inProgressReports = _number(
+      statistics['InProgressReports'],
+    );
+    final resolvedReports = _number(
+      statistics['ResolvedReports'],
+    );
+    final rejectedReports = _number(
+      statistics['RejectedReports'],
+    );
+
+    final areaLabel = municipality == 'all'
+        ? 'All Municipalities'
+        : ward == 'all'
+        ? municipality
+        : '$municipality • Ward $ward';
+
+    return Column(
+      children: [
+        // FOUR OVERVIEW CARDS
+
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 14,
+          childAspectRatio: 1.4,
+          children: [
+            _StatCard(
+              title: 'Total Citizens',
+              value: citizens.toString(),
+              icon: Icons.people_alt_rounded,
+              color: const Color(0xFF3478F6),
+              lightColor: const Color(0xFFEAF1FF),
+            ),
+            _StatCard(
+              title: 'Total Officers',
+              value: officers.toString(),
+              icon: Icons.badge_rounded,
+              color: const Color(0xFF159B70),
+              lightColor: const Color(0xFFE2F6EF),
+            ),
+            _StatCard(
+              title: 'Total Workers',
+              value: totalWorkers.toString(),
+              icon: Icons.engineering_rounded,
+              color: const Color(0xFF8B5CF6),
+              lightColor: const Color(0xFFF0EAFE),
+            ),
+            _StatCard(
+              title: 'Total Reports',
+              value: totalReports.toString(),
+              icon: Icons.assignment_rounded,
+              color: const Color(0xFF9B59B6),
+              lightColor: const Color(0xFFF3EAFE),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        Text(
+          municipality == 'all'
+              ? 'Showing system-wide statistics'
+              : ward == 'all'
+              ? 'Showing $municipality statistics'
+              : 'Showing $municipality • Ward $ward',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.grey.shade600,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      _DashboardDetailsScreen(
+                        approvedWorkers: approvedWorkers,
+                        pendingWorkers: pendingWorkers,
+                        totalProjects: totalProjects,
+                        totalNotices: totalNotices,
+                        pendingReports: pendingReports,
+                        inProgressReports: inProgressReports,
+                        resolvedReports: resolvedReports,
+                        rejectedReports: rejectedReports,
+                        areaLabel: areaLabel,
+                      ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.analytics_outlined),
+            label: const Text('See All Statistics'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: green,
+              side: const BorderSide(color: green),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ======================================================
+  // RECENT ACTIVITY FROM SQL SERVER
   // ======================================================
 
   Widget _buildRecentActivity() {
-    return StreamBuilder<
-        QuerySnapshot<Map<String, dynamic>>>(
-      stream: db
-          .collection('reports')
-          .orderBy('createdAt', descending: true)
-          .limit(10)
-          .snapshots(),
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _dashboardFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Container(
@@ -757,8 +666,7 @@ class _HomePageState extends State<_HomePage> {
               borderRadius: BorderRadius.circular(15),
             ),
             child: const Text(
-              'Unable to load recent activity. '
-                  'Please check Firestore permissions.',
+              'Unable to load recent activity. Please try again.',
             ),
           );
         }
@@ -772,7 +680,9 @@ class _HomePageState extends State<_HomePage> {
           );
         }
 
-        final reports = snapshot.data!.docs;
+        final reports = _asMapList(
+          snapshot.data!['recentActivity'],
+        );
 
         if (reports.isEmpty) {
           return Container(
@@ -803,19 +713,17 @@ class _HomePageState extends State<_HomePage> {
         }
 
         return Column(
-          children: reports.map((doc) {
-            final data = doc.data();
-
+          children: reports.map((data) {
             final title =
-            data['title']?.toString().trim().isNotEmpty == true
-                ? data['title'].toString()
+            data['Title']?.toString().trim().isNotEmpty == true
+                ? data['Title'].toString()
                 : 'Untitled report';
 
             final category =
-                data['category']?.toString() ?? 'General';
+                data['Category']?.toString() ?? 'General';
 
             final status =
-                data['status']?.toString() ?? 'Pending';
+                data['Status']?.toString() ?? 'Pending';
 
             final statusLower = status.toLowerCase();
 
@@ -838,21 +746,23 @@ class _HomePageState extends State<_HomePage> {
 
             String dateText = 'Date unavailable';
 
-            final createdAt = data['createdAt'];
+            final createdAt = data['CreatedAt'];
+            DateTime? date;
 
-            if (createdAt is Timestamp) {
-              final date = createdAt.toDate().toLocal();
+            if (createdAt is DateTime) {
+              date = createdAt.toLocal();
+            } else if (createdAt != null) {
+              date = DateTime.tryParse(
+                createdAt.toString(),
+              )?.toLocal();
+            }
 
-              final day =
-              date.day.toString().padLeft(2, '0');
-              final month =
-              date.month.toString().padLeft(2, '0');
+            if (date != null) {
+              final day = date.day.toString().padLeft(2, '0');
+              final month = date.month.toString().padLeft(2, '0');
               final year = date.year.toString();
-
-              final hour =
-              date.hour.toString().padLeft(2, '0');
-              final minute =
-              date.minute.toString().padLeft(2, '0');
+              final hour = date.hour.toString().padLeft(2, '0');
+              final minute = date.minute.toString().padLeft(2, '0');
 
               dateText =
               '$day/$month/$year • $hour:$minute';
@@ -876,10 +786,10 @@ class _HomePageState extends State<_HomePage> {
 // ======================================================
 
 class _DashboardDetailsScreen extends StatelessWidget {
-  final int activeWorkers;
-  final int inactiveWorkers;
+  final int approvedWorkers;
+  final int pendingWorkers;
   final int totalProjects;
-  final int publishedNotices;
+  final int totalNotices;
   final int pendingReports;
   final int inProgressReports;
   final int resolvedReports;
@@ -887,10 +797,10 @@ class _DashboardDetailsScreen extends StatelessWidget {
   final String areaLabel;
 
   const _DashboardDetailsScreen({
-    required this.activeWorkers,
-    required this.inactiveWorkers,
+    required this.approvedWorkers,
+    required this.pendingWorkers,
     required this.totalProjects,
-    required this.publishedNotices,
+    required this.totalNotices,
     required this.pendingReports,
     required this.inProgressReports,
     required this.resolvedReports,
@@ -950,16 +860,16 @@ class _DashboardDetailsScreen extends StatelessWidget {
               childAspectRatio: 1.4,
               children: [
                 _StatCard(
-                  title: 'Active Workers',
-                  value: activeWorkers.toString(),
+                  title: 'Approved Workers',
+                  value: approvedWorkers.toString(),
                   icon: Icons.check_circle_rounded,
                   color: const Color(0xFF159B70),
                   lightColor: const Color(0xFFE2F6EF),
                 ),
                 _StatCard(
-                  title: 'Inactive Workers',
-                  value: inactiveWorkers.toString(),
-                  icon: Icons.person_off_rounded,
+                  title: 'Pending Workers',
+                  value: pendingWorkers.toString(),
+                  icon: Icons.hourglass_top_rounded,
                   color: const Color(0xFFD9534F),
                   lightColor: const Color(0xFFFCEAEA),
                 ),
@@ -988,8 +898,8 @@ class _DashboardDetailsScreen extends StatelessWidget {
                   lightColor: const Color(0xFFE0F5F2),
                 ),
                 _StatCard(
-                  title: 'Published Notices',
-                  value: publishedNotices.toString(),
+                  title: 'Total Notices',
+                  value: totalNotices.toString(),
                   icon: Icons.campaign_rounded,
                   color: const Color(0xFFCA8A04),
                   lightColor: const Color(0xFFFEF6DC),
@@ -1717,11 +1627,13 @@ class _MorePage extends StatelessWidget {
                 child: SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(
-                      22, 65, 22, 20,
+                      22,
+                      65,
+                      22,
+                      20,
                     ),
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         Container(

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/notification_model.dart';
+
 class ApiService {
   // Android emulator accesses your computer through 10.0.2.2.
   static const String baseUrl = 'http://10.0.2.2:5000';
@@ -34,6 +35,166 @@ class ApiService {
       'Content-Type': 'application/json',
       'Authorization': 'Bearer $token',
     };
+  }
+
+
+// ----------------------------------------------------
+// ADMIN: GET USERS BY ROLE
+// ----------------------------------------------------
+
+  static Future<List<dynamic>> getAdminUsers({
+    required String role,
+  }) async {
+    final headers = await _headers();
+
+    final uri = Uri.parse(
+      '$baseUrl/api/users/admin/users',
+    ).replace(
+      queryParameters: {'role': role},
+    );
+
+    final response = await http.get(
+      uri,
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<dynamic>.from(data['users'] ?? []);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve users.',
+    );
+  }
+
+
+// ----------------------------------------------------
+// ADMIN: APPROVE OR REVOKE OFFICER APPROVAL
+// ----------------------------------------------------
+
+  static Future<void> updateOfficerApproval({
+    required String firebaseUID,
+    required bool approved,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.patch(
+      Uri.parse(
+        '$baseUrl/api/users/admin/officers/$firebaseUID/approval',
+      ),
+      headers: headers,
+      body: jsonEncode({
+        'approved': approved,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update officer approval.',
+    );
+  }
+
+  // ====================================================
+// ADMIN: GET ALL WORKERS
+// ====================================================
+
+  static Future<List<dynamic>> getAdminWorkers() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/workers/admin/workers'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<dynamic>.from(data['workers'] ?? []);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve workers.',
+    );
+  }
+
+  // ==================================================
+// ADMIN: CREATE WORKER
+// ==================================================
+
+  static Future<Map<String, dynamic>> createWorker({
+    required String fullName,
+    required String email,
+    required String password,
+    required String phone,
+    required String municipality,
+    required String wardNumber,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/workers/admin/workers'),
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'fullName': fullName,
+        'email': email,
+        'password': password,
+        'phone': phone,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['worker']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to create worker account.',
+    );
+  }
+
+
+// ====================================================
+// ADMIN: ACTIVATE / DEACTIVATE WORKER
+// ====================================================
+
+  static Future<void> updateWorkerStatus({
+    required String workerId,
+    required bool isActive,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.patch(
+      Uri.parse(
+        '$baseUrl/api/workers/admin/workers/$workerId/status',
+      ),
+      headers: headers,
+      body: jsonEncode({
+        'isActive': isActive,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update worker status.',
+    );
   }
 
   // ----------------------------------------------------
@@ -261,6 +422,31 @@ class ApiService {
 
     throw Exception(
       data['message'] ?? 'Unable to retrieve ward reports.',
+    );
+  }
+
+  // ----------------------------------------------------
+// ADMIN REPORTS
+// ----------------------------------------------------
+
+// Retrieve all reports across every municipality and ward.
+// Admin access is verified by the backend.
+  static Future<List<dynamic>> getAdminReports() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/reports/admin'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['reports'] as List<dynamic>;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve all reports.',
     );
   }
 
@@ -785,5 +971,42 @@ class ApiService {
 
     throw Exception(data['message'] ?? 'Unable to remove worker.');
   }
+
+
+// ----------------------------------------------------
+// ADMIN DASHBOARD
+// ----------------------------------------------------
+
+  static Future<Map<String, dynamic>> getAdminDashboard({
+    String municipality = 'all',
+    String ward = 'all',
+  }) async {
+    final headers = await _headers();
+
+    final uri = Uri.parse(
+      '$baseUrl/api/users/admin/dashboard',
+    ).replace(
+      queryParameters: {
+        'municipality': municipality,
+        'ward': ward,
+      },
+    );
+
+    final response = await http.get(
+      uri,
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to load admin dashboard.',
+    );
+  }
+
 
 }
