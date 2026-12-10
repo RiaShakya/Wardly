@@ -757,7 +757,11 @@ class _CitizensTabState extends State<_CitizensTab> {
 
   Future<void> _refresh() async {
     final future = ApiService.getAdminUsers(role: 'citizen');
-    setState(() => citizensFuture = future);
+
+    setState(() {
+      citizensFuture = future;
+    });
+
     await future;
   }
 
@@ -768,7 +772,9 @@ class _CitizensTabState extends State<_CitizensTab> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(color: _UserTheme.green),
+            child: CircularProgressIndicator(
+              color: _UserTheme.green,
+            ),
           );
         }
 
@@ -813,7 +819,9 @@ class _CitizensTabState extends State<_CitizensTab> {
               _UserSearchBox(
                 hint: 'Search by name, email, phone or UID...',
                 onChanged: (value) {
-                  setState(() => searchQuery = value);
+                  setState(() {
+                    searchQuery = value;
+                  });
                 },
               ),
               const SizedBox(height: 16),
@@ -826,17 +834,15 @@ class _CitizensTabState extends State<_CitizensTab> {
               ...filtered.map((item) {
                 final data = Map<String, dynamic>.from(item as Map);
 
-                final name = _userText(data['FullName'], 'Unknown User');
-                final email = _userText(data['Email'], 'No email');
-                final phone = _userText(data['Phone'], 'No phone');
-                final address = _userText(data['Address'], 'No address');
-
                 return _PersonCard(
-                  name: name,
-                  email: email,
-                  phone: phone,
+                  name: _userText(
+                    data['FullName'],
+                    'Unknown User',
+                  ),
+                  email: _userText(data['Email'], 'No email'),
+                  phone: _userText(data['Phone'], 'No phone'),
                   role: 'Citizen',
-                  location: 'Address: $address',
+                  location: 'Address: ${_userText(data['Address'], 'No address')}',
                   icon: Icons.person_rounded,
                   color: const Color(0xFF3478F6),
                 );
@@ -852,7 +858,6 @@ class _CitizensTabState extends State<_CitizensTab> {
 // ============================================================
 // WORKERS TAB - SQL SERVER API
 // ============================================================
-
 class _WorkersTab extends StatefulWidget {
   const _WorkersTab();
 
@@ -872,7 +877,11 @@ class _WorkersTabState extends State<_WorkersTab> {
 
   Future<void> _refresh() async {
     final future = ApiService.getAdminUsers(role: 'worker');
-    setState(() => workersFuture = future);
+
+    setState(() {
+      workersFuture = future;
+    });
+
     await future;
   }
 
@@ -883,7 +892,9 @@ class _WorkersTabState extends State<_WorkersTab> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(color: _UserTheme.green),
+            child: CircularProgressIndicator(
+              color: _UserTheme.green,
+            ),
           );
         }
 
@@ -933,7 +944,9 @@ class _WorkersTabState extends State<_WorkersTab> {
               _UserSearchBox(
                 hint: 'Search by name, email, phone or ward...',
                 onChanged: (value) {
-                  setState(() => searchQuery = value);
+                  setState(() {
+                    searchQuery = value;
+                  });
                 },
               ),
               const SizedBox(height: 16),
@@ -946,17 +959,25 @@ class _WorkersTabState extends State<_WorkersTab> {
               ...filtered.map((item) {
                 final data = Map<String, dynamic>.from(item as Map);
 
-                final name = _userText(data['FullName'], 'Unknown Worker');
-                final email = _userText(data['Email'], 'No email');
-                final phone = _userText(data['Phone'], 'No phone');
-                final municipality =
-                _userText(data['Municipality'], 'Not specified');
-                final ward = _userText(data['WardNumber'], 'Not specified');
+                final name = _userText(
+                  data['FullName'],
+                  'Unknown Worker',
+                );
+
+                final municipality = _userText(
+                  data['Municipality'],
+                  'Not specified',
+                );
+
+                final ward = _userText(
+                  data['WardNumber'],
+                  'Not specified',
+                );
 
                 return _PersonCard(
                   name: name,
-                  email: email,
-                  phone: phone,
+                  email: _userText(data['Email'], 'No email'),
+                  phone: _userText(data['Phone'], 'No phone'),
                   role: 'Worker',
                   location: '$municipality • Ward $ward',
                   icon: Icons.engineering_rounded,
@@ -974,7 +995,6 @@ class _WorkersTabState extends State<_WorkersTab> {
 // ============================================================
 // OFFICERS TAB - SQL SERVER API
 // ============================================================
-
 class _OfficersTab extends StatefulWidget {
   const _OfficersTab();
 
@@ -992,14 +1012,25 @@ class _OfficersTabState extends State<_OfficersTab> {
     officersFuture = ApiService.getAdminUsers(role: 'officer');
   }
 
+  // IMPORTANT: setState callback must not return a Future.
   Future<void> _refresh() async {
     final future = ApiService.getAdminUsers(role: 'officer');
-    setState(() => officersFuture = future);
+
+    setState(() {
+      officersFuture = future;
+    });
+
     await future;
   }
 
+  bool _isRejected(Map<String, dynamic> data) {
+    return _userText(data['ApprovalStatus'], '')
+        .toLowerCase() ==
+        'rejected';
+  }
+
   // ----------------------------------------------------------
-  // SHOW OFFICER DETAILS
+  // OFFICER DETAILS
   // ----------------------------------------------------------
 
   Future<void> _showOfficerDetails(
@@ -1013,7 +1044,15 @@ class _OfficersTabState extends State<_OfficersTab> {
     _userText(data['Municipality'], 'Not specified');
     final ward = _userText(data['WardNumber'], 'Not specified');
     final phone = _userText(data['Phone'], 'No phone');
+    final officerId = _userText(data['OfficerID'], 'Not specified');
     final approved = _isApproved(data['Approved']);
+    final rejected = _isRejected(data);
+
+    final status = approved
+        ? 'Approved'
+        : rejected
+        ? 'Rejected'
+        : 'Pending Approval';
 
     await showDialog(
       context: context,
@@ -1065,6 +1104,7 @@ class _OfficersTabState extends State<_OfficersTab> {
                 ),
                 const SizedBox(height: 18),
                 _detailRow('Name', name),
+                _detailRow('Officer ID', officerId),
                 _detailRow('Email', email),
                 _detailRow('Phone', phone),
                 _detailRow('Municipality', municipality),
@@ -1076,6 +1116,8 @@ class _OfficersTabState extends State<_OfficersTab> {
                   decoration: BoxDecoration(
                     color: approved
                         ? const Color(0xFFE4F5EB)
+                        : rejected
+                        ? const Color(0xFFFFEEEE)
                         : const Color(0xFFFFF2DC),
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1084,17 +1126,25 @@ class _OfficersTabState extends State<_OfficersTab> {
                       Icon(
                         approved
                             ? Icons.verified_rounded
+                            : rejected
+                            ? Icons.cancel_rounded
                             : Icons.pending_actions_rounded,
-                        color: approved ? Colors.green : Colors.orange,
+                        color: approved
+                            ? Colors.green
+                            : rejected
+                            ? Colors.redAccent
+                            : Colors.orange,
                         size: 19,
                       ),
                       const SizedBox(width: 9),
                       Text(
-                        approved ? 'Approved Officer' : 'Pending Approval',
+                        '$status Officer',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: approved
                               ? Colors.green.shade800
+                              : rejected
+                              ? Colors.red.shade800
                               : Colors.orange.shade800,
                           fontSize: 12,
                         ),
@@ -1222,7 +1272,7 @@ class _OfficersTabState extends State<_OfficersTab> {
 
       if (!context.mounted) return;
 
-      // Reload officers from SQL Server after the update.
+      // Reload the officers after the SQL Server update.
       await _refresh();
 
       if (!context.mounted) return;
@@ -1232,7 +1282,7 @@ class _OfficersTabState extends State<_OfficersTab> {
           content: Text(
             approve
                 ? '$name has been approved.'
-                : '$name approval has been revoked.',
+                : '$name has been rejected.',
           ),
           backgroundColor:
           approve ? _UserTheme.green : Colors.orange.shade800,
@@ -1266,7 +1316,9 @@ class _OfficersTabState extends State<_OfficersTab> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(color: _UserTheme.green),
+            child: CircularProgressIndicator(
+              color: _UserTheme.green,
+            ),
           );
         }
 
@@ -1285,6 +1337,8 @@ class _OfficersTabState extends State<_OfficersTab> {
           final name = _userText(data['FullName'], '').toLowerCase();
           final email = _userText(data['Email'], '').toLowerCase();
           final phone = _userText(data['Phone'], '').toLowerCase();
+          final officerId =
+          _userText(data['OfficerID'], '').toLowerCase();
           final municipality =
           _userText(data['Municipality'], '').toLowerCase();
           final ward = _userText(data['WardNumber'], '').toLowerCase();
@@ -1293,6 +1347,7 @@ class _OfficersTabState extends State<_OfficersTab> {
           return name.contains(query) ||
               email.contains(query) ||
               phone.contains(query) ||
+              officerId.contains(query) ||
               municipality.contains(query) ||
               ward.contains(query) ||
               uid.contains(query);
@@ -1300,7 +1355,7 @@ class _OfficersTabState extends State<_OfficersTab> {
 
         final pendingCount = officers.where((item) {
           final data = Map<String, dynamic>.from(item as Map);
-          return !_isApproved(data['Approved']);
+          return !_isApproved(data['Approved']) && !_isRejected(data);
         }).length;
 
         return RefreshIndicator(
@@ -1386,12 +1441,16 @@ class _OfficersTabState extends State<_OfficersTab> {
               ),
 
               const SizedBox(height: 14),
+
               _UserSearchBox(
-                hint: 'Search by name, email, phone or UID...',
+                hint: 'Search by name, email, officer ID or ward...',
                 onChanged: (value) {
-                  setState(() => searchQuery = value);
+                  setState(() {
+                    searchQuery = value;
+                  });
                 },
               ),
+
               const SizedBox(height: 16),
 
               if (filtered.isEmpty)
@@ -1411,6 +1470,8 @@ class _OfficersTabState extends State<_OfficersTab> {
                 );
                 final email = _userText(data['Email'], 'No email');
                 final phone = _userText(data['Phone'], 'No phone');
+                final officerId =
+                _userText(data['OfficerID'], 'Not specified');
                 final municipality = _userText(
                   data['Municipality'],
                   'Not specified',
@@ -1419,28 +1480,51 @@ class _OfficersTabState extends State<_OfficersTab> {
                   data['WardNumber'],
                   'Not specified',
                 );
+
                 final approved = _isApproved(data['Approved']);
+                final rejected = _isRejected(data);
+
+                final status = approved
+                    ? 'Approved'
+                    : rejected
+                    ? 'Rejected'
+                    : 'Pending Approval';
+
+                final statusColor = approved
+                    ? Colors.green
+                    : rejected
+                    ? Colors.redAccent
+                    : Colors.orange;
 
                 return _PersonCard(
                   name: name,
                   email: email,
                   phone: phone,
-                  role: approved ? 'Approved Officer' : 'Pending Approval',
+                  role: status,
                   location: '$municipality • Ward $wardNumber',
                   icon: Icons.shield_rounded,
                   color: const Color(0xFF8061C9),
                   footer: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(
+                        'Officer ID: $officerId',
+                        style: const TextStyle(
+                          color: _UserTheme.textDark,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
                       Row(
                         children: [
                           Icon(
                             approved
                                 ? Icons.verified_rounded
+                                : rejected
+                                ? Icons.cancel_rounded
                                 : Icons.schedule_rounded,
-                            color: approved
-                                ? Colors.green
-                                : Colors.orange,
+                            color: statusColor,
                             size: 15,
                           ),
                           const SizedBox(width: 6),
@@ -1448,11 +1532,11 @@ class _OfficersTabState extends State<_OfficersTab> {
                             child: Text(
                               approved
                                   ? 'Officer account approved'
+                                  : rejected
+                                  ? 'Officer application rejected'
                                   : 'Waiting for admin approval',
                               style: TextStyle(
-                                color: approved
-                                    ? Colors.green.shade700
-                                    : Colors.orange.shade800,
+                                color: statusColor,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1491,6 +1575,8 @@ class _OfficersTabState extends State<_OfficersTab> {
                               style: TextStyle(fontSize: 11),
                             ),
                           ),
+
+                          // Approve pending or previously rejected officers.
                           if (!approved)
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
@@ -1520,6 +1606,8 @@ class _OfficersTabState extends State<_OfficersTab> {
                                 style: TextStyle(fontSize: 11),
                               ),
                             ),
+
+                          // Reject an approved officer.
                           if (approved)
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(

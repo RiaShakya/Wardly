@@ -37,6 +37,38 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>> registerOfficerProfile({
+    required String fullName,
+    required String officerId,
+    required String phone,
+    required String municipality,
+    required String wardNumber,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/register-officer-profile'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'fullName': fullName,
+        'officerId': officerId,
+        'phone': phone,
+        'municipality': municipality,
+        'wardNumber': wardNumber,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201 && data['success'] == true) {
+      return data;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Officer registration failed.',
+    );
+  }
+
+
+
 
 // ----------------------------------------------------
 // ADMIN: GET USERS BY ROLE
