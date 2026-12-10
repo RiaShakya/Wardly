@@ -1,8 +1,8 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'package:wardly_app/shared/services/api_service.dart';
 import '../services/app_settings.dart';
 
 class RegistrationScreen extends StatefulWidget {
@@ -27,6 +27,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   String? selectedMunicipalityId;
   String? selectedWard;
 
+  List<dynamic> municipalities = [];
+
+  bool isLoadingMunicipalities = true;
+  String? municipalityError;
+
   bool agreeToTerms = false;
   bool obscurePassword = true;
   bool obscureConfirmPassword = true;
@@ -45,6 +50,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    loadMunicipalities();
+  }
+
+  @override
   void dispose() {
     nameController.dispose();
     emailController.dispose();
@@ -57,6 +68,28 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
+  // LOAD MUNICIPALITIES FROM SQL SERVER
+  Future<void> loadMunicipalities() async {
+    try {
+      final result = await ApiService.getMunicipalities();
+
+      if (!mounted) return;
+
+      setState(() {
+        municipalities = result;
+        isLoadingMunicipalities = false;
+        municipalityError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoadingMunicipalities = false;
+        municipalityError = e.toString();
+      });
+    }
+  }
+
   void showMessage(String english, String nepali) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -66,7 +99,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     );
   }
 
-  // REGISTER OFFICER USING FIREBASE
+  // REGISTER OFFICER USING FIREBASE AUTH + SQL SERVER
   Future<void> submitRegistration() async {
     if (isSubmitting) return;
 
@@ -88,7 +121,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     bool profileSaved = false;
 
     try {
-      // Step 1: Create Firebase Authentication account.
+      // STEP 1: CREATE FIREBASE AUTHENTICATION ACCOUNT
       final credential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(
         email: emailController.text.trim(),
@@ -101,24 +134,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         throw Exception('Could not create user account.');
       }
 
-      // Step 2: Save officer information in Firestore.
-      await FirebaseFirestore.instance
-          .collection('officers')
-          .doc(createdUser.uid)
-          .set({
-        'name': nameController.text.trim(),
-        'email': emailController.text.trim(),
-        'phone': phoneController.text.trim(),
-        'officerId': officerIdController.text.trim(),
-        'municipality': municipalityController.text.trim(),
-        'wardNumber': wardController.text.trim(),
-        'approved': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      // STEP 2: SAVE OFFICER PROFILE IN SQL SERVER
+      await ApiService.registerOfficerProfile(
+        fullName: nameController.text.trim(),
+        officerId: officerIdController.text.trim(),
+        phone: phoneController.text.trim(),
+        municipality: municipalityController.text.trim(),
+        wardNumber: wardController.text.trim(),
+      );
+
+      debugPrint('OFFICER PROFILE SAVED SUCCESSFULLY');
 
       profileSaved = true;
 
-      // Step 3: Sign out because the account is awaiting approval.
+      // STEP 3: SIGN OUT WHILE WAITING FOR ADMIN APPROVAL
       await FirebaseAuth.instance.signOut();
 
       if (!mounted) return;
@@ -147,21 +176,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         'दर्ता असफल भयो। कृपया फेरि प्रयास गर्नुहोस्।',
       );
     } catch (e) {
-      // If Firestore saving fails, try to remove the
-      // newly created Authentication account.
+      // DELETE THE NEW FIREBASE ACCOUNT IF SQL SAVING FAILED
       if (!profileSaved && createdUser != null) {
         try {
           await createdUser.delete();
         } catch (_) {
-          // Account cleanup may require another attempt.
+          // Cleanup may require another attempt.
         }
       }
 
       if (!mounted) return;
 
       showMessage(
-        'Something went wrong while saving your details. Please try again.',
-        'तपाईंको विवरण सुरक्षित गर्दा समस्या भयो। फेरि प्रयास गर्नुहोस्।',
+        'Could not save your registration: $e',
+        'तपाईंको दर्ता सुरक्षित गर्न सकिएन।',
       );
     } finally {
       if (mounted) {
@@ -345,11 +373,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     );
   }
 
-  // MUNICIPALITY DROPDOWN
-  Widget buildMunicipalityDropdown(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> municipalities,
-      ) {
-    final validIds = municipalities.map((doc) => doc.id).toSet();
+  // MUNICIPALITY DROPDOWN - SQL SERVER DATA
+  Widget buildMunicipalityDropdown(List<dynamic> municipalities) {
+    final validIds = municipalities
+        .map((item) => item['id'].toString())
+        .toSet();
 
     final currentValue = validIds.contains(selectedMunicipalityId)
         ? selectedMunicipalityId
@@ -369,11 +397,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             ),
             icon: Icons.location_city_outlined,
           ),
-          items: municipalities.map((doc) {
-            final name = doc.data()['name']?.toString() ?? '';
+          items: municipalities.map((item) {
+            final id = item['id'].toString();
+            final name = item['name']?.toString() ?? '';
 
             return DropdownMenuItem<String>(
-              value: doc.id,
+              value: id,
               child: Text(
                 name,
                 overflow: TextOverflow.ellipsis,
@@ -387,8 +416,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           onChanged: (value) {
             if (value == null) return;
 
-            final selectedDoc = municipalities.firstWhere(
-                  (doc) => doc.id == value,
+            final selectedItem = municipalities.firstWhere(
+                  (item) => item['id'].toString() == value,
             );
 
             setState(() {
@@ -396,7 +425,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               selectedWard = null;
 
               municipalityController.text =
-                  selectedDoc.data()['name']?.toString() ?? '';
+                  selectedItem['name']?.toString() ?? '';
 
               wardController.clear();
             });
@@ -464,6 +493,89 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             return null;
           },
         ),
+      ],
+    );
+  }
+
+  // MUNICIPALITY AND WARD SECTION
+  Widget buildLocationFields() {
+    if (isLoadingMunicipalities) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: CircularProgressIndicator(
+            color: green,
+          ),
+        ),
+      );
+    }
+
+    if (municipalityError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t(
+              'Could not load municipalities. Please try again.',
+              'नगरपालिका लोड गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
+            ),
+            style: const TextStyle(
+              color: Colors.red,
+              fontSize: 12,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              setState(() {
+                isLoadingMunicipalities = true;
+                municipalityError = null;
+              });
+              loadMunicipalities();
+            },
+            icon: const Icon(
+              Icons.refresh,
+              color: green,
+            ),
+            label: Text(
+              t('Retry', 'पुनः प्रयास गर्नुहोस्'),
+              style: const TextStyle(color: green),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (municipalities.isEmpty) {
+      return Text(
+        t(
+          'No municipalities have been added by Admin yet.',
+          'प्रशासकले अहिलेसम्म नगरपालिका थप्नुभएको छैन।',
+        ),
+        style: TextStyle(
+          color: Colors.grey.shade600,
+          fontSize: 12,
+        ),
+      );
+    }
+
+    final selectedItems = municipalities.where(
+          (item) => item['id'].toString() == selectedMunicipalityId,
+    );
+
+    final selectedData =
+    selectedItems.isEmpty ? null : selectedItems.first;
+
+    final wards = selectedData?['wards'] is List
+        ? (selectedData!['wards'] as List)
+        .map((ward) => ward.toString())
+        .toList()
+        : <String>[];
+
+    return Column(
+      children: [
+        buildMunicipalityDropdown(municipalities),
+        const SizedBox(height: 18),
+        buildWardDropdown(wards),
       ],
     );
   }
@@ -636,8 +748,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       builder: (context, child) {
         return Scaffold(
           backgroundColor: pageBackground,
-
-          // HEADER AND FORM NOW SCROLL TOGETHER
           body: SafeArea(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -646,7 +756,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   buildHeader(),
 
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 30),
+                    padding: const EdgeInsets.fromLTRB(
+                      20,
+                      22,
+                      20,
+                      30,
+                    ),
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
@@ -743,7 +858,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                   nepaliHint: 'आफ्नो आधिकारिक इमेल राख्नुहोस्',
                                   icon: Icons.email_outlined,
                                   controller: emailController,
-                                  keyboardType: TextInputType.emailAddress,
+                                  keyboardType:
+                                  TextInputType.emailAddress,
                                 ),
 
                                 const SizedBox(height: 18),
@@ -806,106 +922,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
                                 const SizedBox(height: 18),
 
-                                StreamBuilder<
-                                    QuerySnapshot<Map<String, dynamic>>>(
-                                  stream: FirebaseFirestore.instance
-                                      .collection('municipalities')
-                                      .orderBy('name')
-                                      .snapshots(),
-                                  builder: (context, snapshot) {
-                                    if (snapshot.hasError) {
-                                      return Text(
-                                        t(
-                                          'Could not load municipalities. Please try again.',
-                                          'नगरपालिका लोड गर्न सकिएन। फेरि प्रयास गर्नुहोस्।',
-                                        ),
-                                        style: const TextStyle(
-                                          color: Colors.red,
-                                          fontSize: 12,
-                                        ),
-                                      );
-                                    }
-
-                                    if (snapshot.connectionState ==
-                                        ConnectionState.waiting) {
-                                      return const Center(
-                                        child: Padding(
-                                          padding: EdgeInsets.all(20),
-                                          child: CircularProgressIndicator(
-                                            color: green,
-                                          ),
-                                        ),
-                                      );
-                                    }
-
-                                    final municipalities =
-                                        snapshot.data?.docs ?? [];
-
-                                    if (municipalities.isEmpty) {
-                                      return Text(
-                                        t(
-                                          'No municipalities have been added by Admin yet.',
-                                          'प्रशासकले अहिलेसम्म नगरपालिका थप्नुभएको छैन।',
-                                        ),
-                                        style: TextStyle(
-                                          color: Colors.grey.shade600,
-                                          fontSize: 12,
-                                        ),
-                                      );
-                                    }
-
-                                    final selectedExists =
-                                    municipalities.any(
-                                          (doc) =>
-                                      doc.id == selectedMunicipalityId,
-                                    );
-
-                                    if (!selectedExists &&
-                                        selectedMunicipalityId != null) {
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                        if (!mounted) return;
-
-                                        setState(() {
-                                          selectedMunicipalityId = null;
-                                          selectedWard = null;
-                                          municipalityController.clear();
-                                          wardController.clear();
-                                        });
-                                      });
-                                    }
-
-                                    final selectedDocs =
-                                    municipalities.where(
-                                          (doc) =>
-                                      doc.id == selectedMunicipalityId,
-                                    );
-
-                                    final selectedData =
-                                    selectedDocs.isEmpty
-                                        ? null
-                                        : selectedDocs.first.data();
-
-                                    final wards =
-                                    selectedData?['wards'] is List
-                                        ? (selectedData!['wards'] as List)
-                                        .map(
-                                          (ward) => ward.toString(),
-                                    )
-                                        .toList()
-                                        : <String>[];
-
-                                    return Column(
-                                      children: [
-                                        buildMunicipalityDropdown(
-                                          municipalities,
-                                        ),
-                                        const SizedBox(height: 18),
-                                        buildWardDropdown(wards),
-                                      ],
-                                    );
-                                  },
-                                ),
+                                buildLocationFields(),
 
                                 const SizedBox(height: 25),
 
@@ -1003,7 +1020,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                         ? const SizedBox(
                                       height: 22,
                                       width: 22,
-                                      child: CircularProgressIndicator(
+                                      child:
+                                      CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: Colors.white,
                                       ),
@@ -1024,7 +1042,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                           ),
                                           style: const TextStyle(
                                             fontSize: 14,
-                                            fontWeight: FontWeight.bold,
+                                            fontWeight:
+                                            FontWeight.bold,
                                           ),
                                         ),
                                       ],
