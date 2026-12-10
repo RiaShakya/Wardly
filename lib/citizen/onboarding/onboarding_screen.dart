@@ -72,6 +72,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // TOP BAR
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 20,
@@ -93,14 +94,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
                   const Spacer(),
+
+                  // GREEN SKIP BUTTON
                   TextButton(
                     onPressed: goToLogin,
+                    style: TextButton.styleFrom(
+                      foregroundColor: kPrimary,
+                      textStyle: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     child: const Text('Skip'),
                   ),
                 ],
               ),
             ),
 
+            // ONBOARDING PAGES
             Expanded(
               child: PageView.builder(
                 controller: controller,
@@ -194,6 +204,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
+            // PAGE INDICATORS
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
@@ -213,16 +224,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
+            // GREEN CONTINUE / GET STARTED BUTTON
             Padding(
               padding: const EdgeInsets.fromLTRB(25, 25, 25, 30),
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: nextPage,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kPrimary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 15,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                   child: Text(
                     currentPage == pages.length - 1
                         ? 'Get Started  ›'
                         : 'Continue  ›',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
