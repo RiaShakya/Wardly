@@ -27,25 +27,56 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     workersFuture = ApiService.getAdminWorkers();
   }
 
-  // Read SQL/API fields without depending on capitalization.
   dynamic _readField(
       Map<String, dynamic> data,
-      List<String> possibleKeys,
+      List<String> keys,
       ) {
-    for (final key in possibleKeys) {
-      if (data.containsKey(key)) return data[key];
+    for (final key in keys) {
+      for (final entry in data.entries) {
+        if (entry.key.toLowerCase() == key.toLowerCase()) {
+          return entry.value;
+        }
+      }
+    }
+    return null;
+  }
 
-      final matchingKey = data.keys.cast<String?>().firstWhere(
-            (existingKey) =>
-        existingKey != null &&
-            existingKey.toLowerCase() == key.toLowerCase(),
-        orElse: () => null,
-      );
+  String getWorkerName(Map<String, dynamic> data) {
+    return (_readField(data, ['fullName', 'name', 'workerName']) ??
+        'Unnamed Worker')
+        .toString();
+  }
 
-      if (matchingKey != null) return data[matchingKey];
+  String getWorkerId(Map<String, dynamic> data) {
+    return (_readField(data, [
+      'workerId',
+      'id',
+      'FirebaseUID',
+    ]) ??
+        '')
+        .toString();
+  }
+
+  bool _isActive(Map<String, dynamic> data) {
+    final value = _readField(data, [
+      'approved',
+      'isActive',
+      'active',
+    ]);
+
+    if (value is bool) return value;
+    if (value is num) return value == 1;
+
+    if (value != null) {
+      final text = value.toString().toLowerCase().trim();
+      return text == 'true' || text == '1' || text == 'active';
     }
 
-    return null;
+    return true;
+  }
+
+  String getWorkerStatus(Map<String, dynamic> data) {
+    return _isActive(data) ? 'Active' : 'Inactive';
   }
 
   Future<void> _refreshWorkers() async {
@@ -62,68 +93,21 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     }
   }
 
-  String getWorkerName(Map<String, dynamic> data) {
-    return (_readField(data, [
-      'name',
-      'fullName',
-      'workerName',
-    ]) ??
-        'Unnamed Worker')
-        .toString();
-  }
-
-  String getWorkerId(Map<String, dynamic> data) {
-    return (_readField(data, [
-      'id',
-      'workerId',
-      'FirebaseUID',
-    ]) ??
-        '')
-        .toString();
-  }
-
-  bool _isActive(Map<String, dynamic> data) {
-    final value = _readField(data, [
-      'isActive',
-      'active',
-      'approved',
-    ]);
-
-    if (value is bool) return value;
-    if (value is num) return value == 1;
-
-    if (value != null) {
-      final normalized = value.toString().toLowerCase().trim();
-
-      return normalized == 'true' ||
-          normalized == '1' ||
-          normalized == 'active';
-    }
-
-    final status =
-    (_readField(data, ['status']) ?? '').toString().toLowerCase();
-
-    return status != 'inactive';
-  }
-
-  String getWorkerStatus(Map<String, dynamic> data) {
-    return _isActive(data) ? 'Active' : 'Inactive';
-  }
-
-  // ==================================================
+  // =====================================================
   // ADD WORKER
-  // ==================================================
+  // =====================================================
 
   Future<void> _showAddWorkerDialog() async {
-    List<dynamic> municipalities = [];
+    final messenger = ScaffoldMessenger.of(context);
 
-    // Load municipalities before opening the dialog.
+    List<dynamic> municipalities;
+
     try {
       municipalities = await ApiService.getMunicipalities();
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('Unable to load municipalities: $e'),
           backgroundColor: Colors.red,
@@ -134,13 +118,13 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
 
     if (!mounted) return;
 
-    final municipalityOptions = municipalities
+    final options = municipalities
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
 
-    if (municipalityOptions.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (options.isEmpty) {
+      messenger.showSnackBar(
         const SnackBar(
           content: Text('No municipalities are available.'),
           backgroundColor: Colors.red,
@@ -149,444 +133,63 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
       return;
     }
 
-    final formKey = GlobalKey<FormState>();
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AddWorkerDialog(
+        municipalities: options,
+      ),
+    );
 
-    final nameController = TextEditingController();
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
-    final phoneController = TextEditingController();
+    if (!mounted || result != true) return;
 
-    String? selectedMunicipalityId;
-    String? selectedWard;
+    await _refreshWorkers();
 
-    bool obscurePassword = true;
-    bool submitting = false;
-    String? errorMessage;
+    if (!mounted) return;
 
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          return StatefulBuilder(
-            builder: (dialogContext, setDialogState) {
-              final selectedMunicipality = municipalityOptions.where((item) {
-                return item['id'].toString() == selectedMunicipalityId;
-              }).toList();
-
-              final List<dynamic> wards =
-              selectedMunicipality.isNotEmpty &&
-                  selectedMunicipality.first['wards'] is List
-                  ? selectedMunicipality.first['wards'] as List<dynamic>
-                  : [];
-
-              return AlertDialog(
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                title: const Row(
-                  children: [
-                    Icon(
-                      Icons.person_add_alt_1,
-                      color: emerald,
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Add New Worker',
-                        style: TextStyle(
-                          color: darkGreen,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 19,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                content: SizedBox(
-                  width: 430,
-                  child: SingleChildScrollView(
-                    child: Form(
-                      key: formKey,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _formField(
-                            controller: nameController,
-                            label: 'Full Name',
-                            icon: Icons.person_outline,
-                          ),
-                          const SizedBox(height: 13),
-
-                          _formField(
-                            controller: emailController,
-                            label: 'Email Address',
-                            icon: Icons.email_outlined,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return 'Email is required.';
-                              }
-
-                              if (!RegExp(
-                                r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                              ).hasMatch(value.trim())) {
-                                return 'Enter a valid email address.';
-                              }
-
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 13),
-
-                          TextFormField(
-                            controller: passwordController,
-                            obscureText: obscurePassword,
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Password is required.';
-                              }
-
-                              if (value.length < 6) {
-                                return 'Minimum 6 characters required.';
-                              }
-
-                              return null;
-                            },
-                            decoration: InputDecoration(
-                              labelText: 'Initial Password',
-                              prefixIcon: const Icon(
-                                Icons.lock_outline,
-                                color: emerald,
-                              ),
-                              suffixIcon: IconButton(
-                                onPressed: () {
-                                  setDialogState(() {
-                                    obscurePassword = !obscurePassword;
-                                  });
-                                },
-                                icon: Icon(
-                                  obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                ),
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 13),
-
-                          _formField(
-                            controller: phoneController,
-                            label: 'Phone Number',
-                            icon: Icons.phone_outlined,
-                            keyboardType: TextInputType.phone,
-                          ),
-                          const SizedBox(height: 13),
-
-                          // MUNICIPALITY DROPDOWN
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('municipality-$selectedMunicipalityId'),
-                            initialValue: selectedMunicipalityId,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: 'Municipality',
-                              prefixIcon: const Icon(
-                                Icons.location_city,
-                                color: emerald,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            items: municipalityOptions.map((item) {
-                              return DropdownMenuItem<String>(
-                                value: item['id'].toString(),
-                                child: Text(
-                                  item['name'].toString(),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              );
-                            }).toList(),
-                            onChanged: submitting
-                                ? null
-                                : (value) {
-                              setDialogState(() {
-                                selectedMunicipalityId = value;
-                                selectedWard = null;
-                                errorMessage = null;
-                              });
-                            },
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Select a municipality.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 13),
-
-                          // WARD DROPDOWN
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('ward-$selectedMunicipalityId-$selectedWard'),
-                            initialValue: selectedWard,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: 'Ward Number',
-                              prefixIcon: const Icon(
-                                Icons.location_on_outlined,
-                                color: emerald,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            items: wards.map((ward) {
-                              return DropdownMenuItem<String>(
-                                value: ward.toString(),
-                                child: Text('Ward ${ward.toString()}'),
-                              );
-                            }).toList(),
-                            onChanged: submitting || wards.isEmpty
-                                ? null
-                                : (value) {
-                              setDialogState(() {
-                                selectedWard = value;
-                                errorMessage = null;
-                              });
-                            },
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Select a ward.';
-                              }
-                              return null;
-                            },
-                          ),
-
-                          if (wards.isEmpty &&
-                              selectedMunicipalityId != null)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 8),
-                              child: Text(
-                                'No wards available for this municipality.',
-                                style: TextStyle(
-                                  color: Colors.red,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-
-                          if (errorMessage != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Text(
-                                errorMessage!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: submitting
-                        ? null
-                        : () {
-                      Navigator.of(dialogContext).pop();
-                    },
-                    child: const Text(
-                      'Cancel',
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: submitting
-                        ? null
-                        : () async {
-                      if (!formKey.currentState!.validate()) {
-                        return;
-                      }
-
-                      if (selectedMunicipality.isEmpty ||
-                          selectedWard == null) {
-                        return;
-                      }
-
-                      setDialogState(() {
-                        submitting = true;
-                        errorMessage = null;
-                      });
-
-                      try {
-                        await ApiService.createWorker(
-                          fullName: nameController.text.trim(),
-                          email: emailController.text.trim(),
-                          password: passwordController.text,
-                          phone: phoneController.text.trim(),
-                          municipality: selectedMunicipality.first[
-                          'name']
-                              .toString(),
-                          wardNumber: selectedWard!,
-                        );
-
-                        if (!dialogContext.mounted) return;
-
-                        Navigator.of(dialogContext).pop();
-
-                        if (!mounted) return;
-
-                        await _refreshWorkers();
-
-                        if (!mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Worker account created successfully.',
-                            ),
-                            backgroundColor: emerald,
-                          ),
-                        );
-                      } catch (e) {
-                        if (!dialogContext.mounted) return;
-
-                        setDialogState(() {
-                          submitting = false;
-                          errorMessage = e
-                              .toString()
-                              .replaceFirst('Exception: ', '');
-                        });
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: emerald,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                    ),
-                    icon: submitting
-                        ? const SizedBox(
-                      height: 17,
-                      width: 17,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                        : const Icon(Icons.person_add_alt_1),
-                    label: Text(
-                      submitting ? 'Creating...' : 'Create Worker',
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      );
-    } finally {
-      nameController.dispose();
-      emailController.dispose();
-      passwordController.dispose();
-      phoneController.dispose();
-    }
-  }
-
-  // ==================================================
-  // FORM FIELD
-  // ==================================================
-
-  Widget _formField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType keyboardType = TextInputType.text,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      validator: validator ??
-              (value) {
-            if (value == null || value.trim().isEmpty) {
-              return '$label is required.';
-            }
-            return null;
-          },
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: emerald),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Worker account created successfully.'),
+        backgroundColor: emerald,
       ),
     );
   }
 
-  // ==================================================
+  // =====================================================
   // ACTIVATE / DEACTIVATE WORKER
-  // ==================================================
+  // =====================================================
 
   Future<void> toggleWorkerStatus(
       String id,
       String name,
       bool currentlyActive,
       ) async {
-    final newStatus = !currentlyActive;
+    final messenger = ScaffoldMessenger.of(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
           title: Text(
-            newStatus ? 'Reactivate Worker?' : 'Deactivate Worker?',
-            style: const TextStyle(
-              color: darkGreen,
-              fontWeight: FontWeight.bold,
-            ),
+            currentlyActive ? 'Deactivate Worker?' : 'Reactivate Worker?',
           ),
           content: Text(
-            newStatus
-                ? 'Are you sure you want to reactivate $name?'
-                : 'Are you sure you want to deactivate $name?',
+            currentlyActive
+                ? 'Are you sure you want to deactivate $name?'
+                : 'Are you sure you want to reactivate $name?',
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(false);
-              },
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.grey),
-              ),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: newStatus ? emerald : Colors.red,
+                backgroundColor: currentlyActive ? Colors.red : emerald,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () {
-                Navigator.of(dialogContext).pop(true);
-              },
-              child: Text(
-                newStatus ? 'Reactivate' : 'Deactivate',
-              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(currentlyActive ? 'Deactivate' : 'Reactivate'),
             ),
           ],
         );
@@ -598,7 +201,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     try {
       await ApiService.updateWorkerStatus(
         workerId: id,
-        isActive: newStatus,
+        isActive: !currentlyActive,
       );
 
       if (!mounted) return;
@@ -607,20 +210,20 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
-            newStatus
-                ? '$name has been reactivated.'
-                : '$name has been deactivated.',
+            currentlyActive
+                ? '$name has been deactivated.'
+                : '$name has been reactivated.',
           ),
-          backgroundColor: newStatus ? emerald : Colors.red,
+          backgroundColor: emerald,
         ),
       );
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('Unable to update worker status: $e'),
           backgroundColor: Colors.red,
@@ -629,9 +232,9 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     }
   }
 
-  // ==================================================
-  // MAIN SCREEN
-  // ==================================================
+  // =====================================================
+  // BUILD
+  // =====================================================
 
   @override
   Widget build(BuildContext context) {
@@ -647,9 +250,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
-                      child: CircularProgressIndicator(
-                        color: emerald,
-                      ),
+                      child: CircularProgressIndicator(color: emerald),
                     );
                   }
 
@@ -678,20 +279,12 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                             Text(
                               snapshot.error.toString(),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.grey,
-                                fontSize: 12,
-                              ),
                             ),
                             const SizedBox(height: 16),
                             ElevatedButton.icon(
                               onPressed: _refreshWorkers,
                               icon: const Icon(Icons.refresh),
                               label: const Text('Try Again'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: emerald,
-                                foregroundColor: Colors.white,
-                              ),
                             ),
                           ],
                         ),
@@ -699,44 +292,31 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                     );
                   }
 
-                  final documents = snapshot.data ?? [];
-
-                  final allWorkers = documents
+                  final allWorkers = (snapshot.data ?? [])
                       .whereType<Map>()
-                      .map(
-                        (worker) => Map<String, dynamic>.from(worker),
-                  )
+                      .map((item) => Map<String, dynamic>.from(item))
                       .toList();
 
-                  final workers = allWorkers.where((data) {
-                    final name = getWorkerName(data).toLowerCase();
+                  final activeCount =
+                      allWorkers.where(_isActive).length;
+                  final inactiveCount =
+                      allWorkers.length - activeCount;
 
-                    final email = (_readField(data, ['email']) ?? '')
+                  final filteredWorkers = allWorkers.where((worker) {
+                    final name = getWorkerName(worker).toLowerCase();
+                    final email = (_readField(worker, ['email']) ?? '')
                         .toString()
                         .toLowerCase();
-
-                    final id = getWorkerId(data).toLowerCase();
-
                     final query = searchQuery.toLowerCase();
-                    final status = getWorkerStatus(data);
 
-                    final matchesSearch = name.contains(query) ||
-                        email.contains(query) ||
-                        id.contains(query);
+                    final matchesSearch =
+                        name.contains(query) || email.contains(query);
 
                     final matchesStatus = selectedStatus == 'All' ||
-                        selectedStatus == status;
+                        getWorkerStatus(worker) == selectedStatus;
 
                     return matchesSearch && matchesStatus;
                   }).toList();
-
-                  final total = allWorkers.length;
-
-                  final active = allWorkers
-                      .where((data) => _isActive(data))
-                      .length;
-
-                  final inactive = total - active;
 
                   return RefreshIndicator(
                     color: emerald,
@@ -748,9 +328,9 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                         const Text(
                           'Worker Overview',
                           style: TextStyle(
+                            color: darkGreen,
                             fontSize: 19,
                             fontWeight: FontWeight.bold,
-                            color: darkGreen,
                           ),
                         ),
                         const SizedBox(height: 13),
@@ -765,17 +345,17 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                           children: [
                             _summaryCard(
                               'Total Workers',
-                              total,
+                              allWorkers.length,
                               Icons.groups,
                             ),
                             _summaryCard(
                               'Active',
-                              active,
+                              activeCount,
                               Icons.verified_user,
                             ),
                             _summaryCard(
                               'Inactive',
-                              inactive,
+                              inactiveCount,
                               Icons.person_off,
                             ),
                           ],
@@ -786,14 +366,13 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                         const Text(
                           'Manage Workers',
                           style: TextStyle(
+                            color: darkGreen,
                             fontSize: 19,
                             fontWeight: FontWeight.bold,
-                            color: darkGreen,
                           ),
                         ),
                         const SizedBox(height: 12),
 
-                        // ADD WORKER BUTTON
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
@@ -844,43 +423,37 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
 
                         const SizedBox(height: 14),
 
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: statuses.map((status) {
-                              final selected = selectedStatus == status;
-
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(status),
-                                  selected: selected,
-                                  selectedColor: emerald,
-                                  backgroundColor: Colors.white,
-                                  labelStyle: TextStyle(
-                                    color: selected ? Colors.white : darkGreen,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  onSelected: (_) {
-                                    setState(() {
-                                      selectedStatus = status;
-                                    });
-                                  },
-                                ),
-                              );
-                            }).toList(),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          children: statuses.map((status) {
+                            return ChoiceChip(
+                              label: Text(status),
+                              selected: selectedStatus == status,
+                              selectedColor: emerald,
+                              backgroundColor: Colors.white,
+                              labelStyle: TextStyle(
+                                color: selectedStatus == status
+                                    ? Colors.white
+                                    : darkGreen,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              onSelected: (_) {
+                                setState(() {
+                                  selectedStatus = status;
+                                });
+                              },
+                            );
+                          }).toList(),
                         ),
 
                         const SizedBox(height: 16),
 
-                        if (workers.isEmpty)
+                        if (filteredWorkers.isEmpty)
                           _emptyState()
                         else
-                          ...workers.map((data) {
-                            final id = getWorkerId(data);
-                            return _workerCard(id, data);
-                          }),
+                          ...filteredWorkers.map(
+                                (worker) => _workerCard(worker),
+                          ),
                       ],
                     ),
                   );
@@ -893,9 +466,9 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     );
   }
 
-  // ==================================================
+  // =====================================================
   // HEADER
-  // ==================================================
+  // =====================================================
 
   Widget _buildHeader() {
     return Container(
@@ -964,23 +537,17 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     );
   }
 
-  // ==================================================
+  // =====================================================
   // SUMMARY CARD
-  // ==================================================
+  // =====================================================
 
-  Widget _summaryCard(
-      String title,
-      int count,
-      IconData icon,
-      ) {
+  Widget _summaryCard(String title, int count, IconData icon) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: const Color(0xFFE4ECE7),
-        ),
+        border: Border.all(color: const Color(0xFFE4ECE7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1014,31 +581,25 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
     );
   }
 
-  // ==================================================
+  // =====================================================
   // WORKER CARD
-  // ==================================================
+  // =====================================================
 
-  Widget _workerCard(
-      String id,
-      Map<String, dynamic> data,
-      ) {
+  Widget _workerCard(Map<String, dynamic> data) {
+    final id = getWorkerId(data);
     final name = getWorkerName(data);
-    final status = getWorkerStatus(data);
+    final active = _isActive(data);
 
     final email =
     (_readField(data, ['email']) ?? 'Not provided').toString();
-
     final phone =
     (_readField(data, ['phone']) ?? 'Not provided').toString();
-
     final municipality =
     (_readField(data, ['municipality']) ?? 'Not assigned').toString();
-
     final ward =
     (_readField(data, ['wardNumber']) ?? 'Not assigned').toString();
 
-    final isActive = status == 'Active';
-    final statusColor = isActive ? emerald : Colors.red;
+    final statusColor = active ? emerald : Colors.red;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1046,9 +607,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: const Color(0xFFE4ECE7),
-        ),
+        border: Border.all(color: const Color(0xFFE4ECE7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1057,10 +616,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
             children: [
               const CircleAvatar(
                 backgroundColor: Color(0xFFE2F1E9),
-                child: Icon(
-                  Icons.person,
-                  color: emerald,
-                ),
+                child: Icon(Icons.person, color: emerald),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1083,7 +639,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  status,
+                  active ? 'Active' : 'Inactive',
                   style: TextStyle(
                     color: statusColor,
                     fontSize: 11,
@@ -1093,9 +649,7 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
               ),
             ],
           ),
-
           const SizedBox(height: 14),
-
           _workerInfo(Icons.email_outlined, email),
           const SizedBox(height: 7),
           _workerInfo(Icons.phone_outlined, phone),
@@ -1105,34 +659,26 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
           _workerInfo(Icons.location_on_outlined, 'Ward $ward'),
           const SizedBox(height: 7),
           _workerInfo(Icons.fingerprint, 'ID: $id'),
-
           const SizedBox(height: 16),
-
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: id.isEmpty
                   ? null
-                  : () {
-                toggleWorkerStatus(
-                  id,
-                  name,
-                  isActive,
-                );
-              },
+                  : () => toggleWorkerStatus(id, name, active),
               icon: Icon(
-                isActive
+                active
                     ? Icons.person_off_outlined
                     : Icons.person_add_alt_1,
                 size: 18,
               ),
               label: Text(
-                isActive ? 'Deactivate Worker' : 'Reactivate Worker',
+                active ? 'Deactivate Worker' : 'Reactivate Worker',
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: isActive ? Colors.red : emerald,
+                foregroundColor: active ? Colors.red : emerald,
                 side: BorderSide(
-                  color: isActive ? Colors.red : emerald,
+                  color: active ? Colors.red : emerald,
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
@@ -1163,10 +709,6 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
       ],
     );
   }
-
-  // ==================================================
-  // EMPTY STATE
-  // ==================================================
 
   Widget _emptyState() {
     return Container(
@@ -1202,6 +744,385 @@ class _AdminWorkersScreenState extends State<AdminWorkersScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// =======================================================
+// SEPARATE ADD WORKER DIALOG
+// =======================================================
+
+class AddWorkerDialog extends StatefulWidget {
+  final List<Map<String, dynamic>> municipalities;
+
+  const AddWorkerDialog({
+    super.key,
+    required this.municipalities,
+  });
+
+  @override
+  State<AddWorkerDialog> createState() => _AddWorkerDialogState();
+}
+
+class _AddWorkerDialogState extends State<AddWorkerDialog> {
+  final formKey = GlobalKey<FormState>();
+
+  final nameController = TextEditingController();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  final phoneController = TextEditingController();
+
+  String? selectedMunicipalityId;
+  String? selectedWard;
+
+  bool obscurePassword = true;
+  bool submitting = false;
+  String? errorMessage;
+
+  List<dynamic> get selectedWards {
+    final municipality = widget.municipalities.firstWhere(
+          (item) => item['id'].toString() == selectedMunicipalityId,
+      orElse: () => <String, dynamic>{},
+    );
+
+    final wards = municipality['wards'];
+
+    if (wards is List) return wards;
+
+    return [];
+  }
+
+  Map<String, dynamic>? get selectedMunicipality {
+    for (final municipality in widget.municipalities) {
+      if (municipality['id'].toString() == selectedMunicipalityId) {
+        return municipality;
+      }
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createWorker() async {
+    if (submitting) return;
+
+    if (!formKey.currentState!.validate()) return;
+
+    final municipality = selectedMunicipality;
+
+    if (municipality == null || selectedWard == null) return;
+
+    setState(() {
+      submitting = true;
+      errorMessage = null;
+    });
+
+    try {
+      await ApiService.createWorker(
+        fullName: nameController.text.trim(),
+        email: emailController.text.trim(),
+        password: passwordController.text,
+        phone: phoneController.text.trim(),
+        municipality: municipality['name'].toString(),
+        wardNumber: selectedWard!,
+      );
+
+      if (!mounted) return;
+
+      // Return success to the parent screen.
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        submitting = false;
+        errorMessage = e
+            .toString()
+            .replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Widget _textField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    String? Function(String?)? validator,
+    bool obscureText = false,
+    Widget? suffixIcon,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: obscureText,
+      validator: validator ??
+              (value) {
+            if (value == null || value.trim().isEmpty) {
+              return '$label is required.';
+            }
+            return null;
+          },
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: emerald),
+        suffixIcon: suffixIcon,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      title: const Row(
+        children: [
+          Icon(Icons.person_add_alt_1, color: emerald),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Add New Worker',
+              style: TextStyle(
+                color: darkGreen,
+                fontWeight: FontWeight.bold,
+                fontSize: 19,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 430,
+        child: SingleChildScrollView(
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _textField(
+                  controller: nameController,
+                  label: 'Full Name',
+                  icon: Icons.person_outline,
+                ),
+                const SizedBox(height: 13),
+
+                _textField(
+                  controller: emailController,
+                  label: 'Email Address',
+                  icon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Email is required.';
+                    }
+                    if (!RegExp(
+                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                    ).hasMatch(value.trim())) {
+                      return 'Enter a valid email address.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 13),
+
+                _textField(
+                  controller: passwordController,
+                  label: 'Initial Password',
+                  icon: Icons.lock_outline,
+                  obscureText: obscurePassword,
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Password is required.';
+                    }
+                    if (value.length < 6) {
+                      return 'Minimum 6 characters required.';
+                    }
+                    return null;
+                  },
+                  suffixIcon: IconButton(
+                    onPressed: () {
+                      setState(() {
+                        obscurePassword = !obscurePassword;
+                      });
+                    },
+                    icon: Icon(
+                      obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 13),
+
+                _textField(
+                  controller: phoneController,
+                  label: 'Phone Number',
+                  icon: Icons.phone_outlined,
+                  keyboardType: TextInputType.phone,
+                ),
+                const SizedBox(height: 13),
+
+                DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'municipality-$selectedMunicipalityId',
+                  ),
+                  initialValue: selectedMunicipalityId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Municipality',
+                    prefixIcon: const Icon(
+                      Icons.location_city,
+                      color: emerald,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  items: widget.municipalities.map((item) {
+                    return DropdownMenuItem<String>(
+                      value: item['id'].toString(),
+                      child: Text(
+                        item['name'].toString(),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: submitting
+                      ? null
+                      : (value) {
+                    setState(() {
+                      selectedMunicipalityId = value;
+                      selectedWard = null;
+                      errorMessage = null;
+                    });
+                  },
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Select a municipality.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 13),
+
+                DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'ward-$selectedMunicipalityId-$selectedWard',
+                  ),
+                  initialValue: selectedWard,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Ward Number',
+                    prefixIcon: const Icon(
+                      Icons.location_on_outlined,
+                      color: emerald,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  items: selectedWards.map((ward) {
+                    return DropdownMenuItem<String>(
+                      value: ward.toString(),
+                      child: Text('Ward ${ward.toString()}'),
+                    );
+                  }).toList(),
+                  onChanged: submitting || selectedWards.isEmpty
+                      ? null
+                      : (value) {
+                    setState(() {
+                      selectedWard = value;
+                      errorMessage = null;
+                    });
+                  },
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Select a ward.';
+                    }
+                    return null;
+                  },
+                ),
+
+                if (selectedMunicipalityId != null &&
+                    selectedWards.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'No wards available for this municipality.',
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+
+                if (errorMessage != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      errorMessage!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: submitting
+              ? null
+              : () => Navigator.of(context).pop(false),
+          child: const Text(
+            'Cancel',
+            style: TextStyle(color: Colors.grey),
+          ),
+        ),
+        ElevatedButton.icon(
+          onPressed: submitting ? null : _createWorker,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: emerald,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 15,
+              vertical: 12,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(11),
+            ),
+          ),
+          icon: submitting
+              ? const SizedBox(
+            height: 17,
+            width: 17,
+            child: CircularProgressIndicator(
+              color: Colors.white,
+              strokeWidth: 2,
+            ),
+          )
+              : const Icon(Icons.person_add_alt_1),
+          label: Text(
+            submitting ? 'Creating...' : 'Create Worker',
+          ),
+        ),
+      ],
     );
   }
 }

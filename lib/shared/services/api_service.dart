@@ -221,6 +221,86 @@ class ApiService {
     );
   }
 
+
+  // ===============================
+  // ADMIN CATEGORY API
+  // ===============================
+
+  // Get all project categories
+  static Future<List<Map<String, dynamic>>> getAdminCategories() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/categories'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<Map<String, dynamic>>.from(data['categories']);
+    }
+
+    throw Exception(data['message'] ?? 'Failed to load categories.');
+  }
+
+  // Create a category
+  static Future<void> createCategory(String name) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/categories'),
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'name': name.trim()}),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 201 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Failed to create category.');
+    }
+  }
+
+  // Update a category
+  static Future<void> updateCategory(int id, String name) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/categories/$id'),
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'name': name.trim()}),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Failed to update category.');
+    }
+  }
+
+  // Delete a category
+  static Future<void> deleteCategory(int id) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/categories/$id'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(data['message'] ?? 'Failed to delete category.');
+    }
+  }
+
+
   // ----------------------------------------------------
   // CITIZEN PROFILE
   // ----------------------------------------------------
