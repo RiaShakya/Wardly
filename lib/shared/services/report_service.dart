@@ -125,23 +125,29 @@ class ReportService {
   // OFFICER: Update report status.
   // ----------------------------------------------------
 
-  Future<void> updateReportStatus(
+
+  Future<ReportModel> updateReportStatus(
       String reportId,
       String status, {
         String? officerRemarks,
+        String? workerId,
       }) async {
     final id = int.tryParse(reportId);
 
-    if (id == null || id <= 0) {
+    if (id == null) {
       throw Exception('Invalid report ID.');
     }
 
-    await ApiService.updateReportStatus(
+    final result = await ApiService.updateReportStatus(
       reportId: id,
       status: status,
       officerRemarks: officerRemarks,
+      workerId: workerId,
     );
+
+    return ReportModel.fromMap(result);
   }
+
 
   // ----------------------------------------------------
   // OFFICER: Update status and remarks using a ReportModel.

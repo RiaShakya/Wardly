@@ -6,27 +6,32 @@ const { createNotification } = require('../services/notificationService');
 
 const router = express.Router();
 
-// Check that the logged-in user is an approved Officer.
+function getUid(req) {
+  return req.user?.uid || req.user?.user_id || req.user?.sub;
+}
+
+function isApproved(value) {
+  return Number(value) === 1;
+}
+
 async function getApprovedOfficer(uid) {
   const pool = await connectDB();
 
   const result = await pool.request()
     .input('uid', sql.NVarChar(128), uid)
     .query(`
-      SELECT FirebaseUID, Role, Municipality, WardNumber, Approved
+      SELECT FirebaseUID, FullName, Role, Municipality, WardNumber, Approved
       FROM Users
       WHERE FirebaseUID = @uid
     `);
 
-  if (result.recordset.length === 0) {
-    return null;
-  }
+  if (result.recordset.length === 0) return null;
 
   const officer = result.recordset[0];
 
   if (
     String(officer.Role).toLowerCase() !== 'officer' ||
-    officer.Approved !== true
+    !isApproved(officer.Approved)
   ) {
     return null;
   }
@@ -34,14 +39,42 @@ async function getApprovedOfficer(uid) {
   return officer;
 }
 
-// Check that a report belongs to the Officer's municipality and ward.
 function isReportInOfficerWard(report, officer) {
   return (
-    String(report.Municipality).toLowerCase() ===
-      String(officer.Municipality).toLowerCase() &&
+    String(report.Municipality).trim().toLowerCase() ===
+      String(officer.Municipality).trim().toLowerCase() &&
     String(report.WardNumber) === String(officer.WardNumber)
   );
 }
+
+async function notifySafely(notification) {
+  try {
+    await createNotification(notification);
+  } catch (error) {
+    console.error('Notification error:', error.message);
+  }
+}
+
+// Returns the latest assigned worker with each report.
+const reportWithWorkerSql = `
+  SELECT
+    r.*,
+    assignedWorker.WorkerID AS AssignedWorkerID,
+    assignedWorker.AssignedWorkerName,
+    assignedWorker.AssignedWorkerEmail
+  FROM Reports r
+  OUTER APPLY (
+    SELECT TOP 1
+      wt.WorkerID,
+      worker.FullName AS AssignedWorkerName,
+      worker.Email AS AssignedWorkerEmail
+    FROM WorkerTasks wt
+    LEFT JOIN Users worker
+      ON worker.FirebaseUID = wt.WorkerID
+    WHERE wt.ReportID = r.ReportID
+    ORDER BY wt.AssignedAt DESC, wt.TaskID DESC
+  ) assignedWorker
+`;
 
 // --------------------------------------------------
 // CITIZEN: SUBMIT A REPORT
@@ -76,7 +109,7 @@ router.post('/', verifyToken, async (req, res) => {
     const pool = await connectDB();
 
     const userResult = await pool.request()
-      .input('uid', sql.NVarChar(128), req.user.uid)
+      .input('uid', sql.NVarChar(128), getUid(req))
       .query(`
         SELECT FirebaseUID, Role, Municipality, WardNumber
         FROM Users
@@ -100,7 +133,7 @@ router.post('/', verifyToken, async (req, res) => {
     }
 
     if (
-      String(user.Municipality).toLowerCase() !==
+      String(user.Municipality).trim().toLowerCase() !==
         municipality.trim().toLowerCase() ||
       String(user.WardNumber) !== String(wardNumber)
     ) {
@@ -111,7 +144,7 @@ router.post('/', verifyToken, async (req, res) => {
     }
 
     const result = await pool.request()
-      .input('citizenId', sql.NVarChar(128), req.user.uid)
+      .input('citizenId', sql.NVarChar(128), getUid(req))
       .input('title', sql.NVarChar(200), title.trim())
       .input('category', sql.NVarChar(100), category.trim())
       .input('description', sql.NVarChar(sql.MAX), description || '')
@@ -131,22 +164,23 @@ router.post('/', verifyToken, async (req, res) => {
         )
       `);
 
-   // Send confirmation notification to the citizen.
-await createNotification({
-  recipientId: req.user.uid,
-  title: 'Report Submitted Successfully',
-  message: `Your report "${title.trim()}" has been submitted and is awaiting review.`,
-  type: 'REPORT_SUBMITTED',
-  relatedId: result.recordset[0].ReportID,
-});
+    const newReport = result.recordset[0];
 
-return res.status(201).json({
-  success: true,
-  message: 'Report submitted successfully.',
-  report: result.recordset[0],
-});
+    await notifySafely({
+      recipientId: getUid(req),
+      title: 'Report Submitted Successfully',
+      message: `Your report "${title.trim()}" has been submitted and is awaiting review.`,
+      type: 'REPORT_SUBMITTED',
+      relatedId: newReport.ReportID,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Report submitted successfully.',
+      report: newReport,
+    });
   } catch (error) {
-    console.error('Create report error:', error.message);
+    console.error('Create report error:', error);
 
     return res.status(500).json({
       success: false,
@@ -165,7 +199,7 @@ router.get('/my', verifyToken, async (req, res) => {
     const pool = await connectDB();
 
     const result = await pool.request()
-      .input('citizenId', sql.NVarChar(128), req.user.uid)
+      .input('citizenId', sql.NVarChar(128), getUid(req))
       .query(`
         SELECT *
         FROM Reports
@@ -178,7 +212,7 @@ router.get('/my', verifyToken, async (req, res) => {
       reports: result.recordset,
     });
   } catch (error) {
-    console.error('Get citizen reports error:', error.message);
+    console.error('Get citizen reports error:', error);
 
     return res.status(500).json({
       success: false,
@@ -194,7 +228,7 @@ router.get('/my', verifyToken, async (req, res) => {
 
 router.get('/officer', verifyToken, async (req, res) => {
   try {
-    const officer = await getApprovedOfficer(req.user.uid);
+    const officer = await getApprovedOfficer(getUid(req));
 
     if (!officer) {
       return res.status(403).json({
@@ -209,11 +243,10 @@ router.get('/officer', verifyToken, async (req, res) => {
       .input('municipality', sql.NVarChar(150), officer.Municipality)
       .input('wardNumber', sql.NVarChar(30), String(officer.WardNumber))
       .query(`
-        SELECT *
-        FROM Reports
-        WHERE Municipality = @municipality
-          AND WardNumber = @wardNumber
-        ORDER BY CreatedAt DESC
+        ${reportWithWorkerSql}
+        WHERE r.Municipality = @municipality
+          AND r.WardNumber = @wardNumber
+        ORDER BY r.CreatedAt DESC
       `);
 
     return res.json({
@@ -221,7 +254,7 @@ router.get('/officer', verifyToken, async (req, res) => {
       reports: result.recordset,
     });
   } catch (error) {
-    console.error('Get Officer reports error:', error.message);
+    console.error('Get Officer reports error:', error);
 
     return res.status(500).json({
       success: false,
@@ -237,7 +270,7 @@ router.get('/officer', verifyToken, async (req, res) => {
 
 router.get('/:id', verifyToken, async (req, res) => {
   try {
-    const officer = await getApprovedOfficer(req.user.uid);
+    const officer = await getApprovedOfficer(getUid(req));
 
     if (!officer) {
       return res.status(403).json({
@@ -260,9 +293,8 @@ router.get('/:id', verifyToken, async (req, res) => {
     const result = await pool.request()
       .input('reportId', sql.BigInt, reportId)
       .query(`
-        SELECT *
-        FROM Reports
-        WHERE ReportID = @reportId
+        ${reportWithWorkerSql}
+        WHERE r.ReportID = @reportId
       `);
 
     if (result.recordset.length === 0) {
@@ -286,7 +318,7 @@ router.get('/:id', verifyToken, async (req, res) => {
       report,
     });
   } catch (error) {
-    console.error('Get report details error:', error.message);
+    console.error('Get report details error:', error);
 
     return res.status(500).json({
       success: false,
@@ -296,13 +328,16 @@ router.get('/:id', verifyToken, async (req, res) => {
 });
 
 // --------------------------------------------------
-// OFFICER: UPDATE REPORT STATUS AND REMARKS
+// OFFICER: SAVE STATUS, REMARKS AND WORKER TOGETHER
 // PUT /api/reports/:id/status
 // --------------------------------------------------
 
 router.put('/:id/status', verifyToken, async (req, res) => {
+  let transaction;
+  let transactionStarted = false;
+
   try {
-    const officer = await getApprovedOfficer(req.user.uid);
+    const officer = await getApprovedOfficer(getUid(req));
 
     if (!officer) {
       return res.status(403).json({
@@ -312,7 +347,7 @@ router.put('/:id/status', verifyToken, async (req, res) => {
     }
 
     const reportId = Number(req.params.id);
-    const { status, officerRemarks } = req.body;
+    const { status, officerRemarks, workerId } = req.body;
 
     if (!Number.isInteger(reportId) || reportId <= 0) {
       return res.status(400).json({
@@ -330,17 +365,33 @@ router.put('/:id/status', verifyToken, async (req, res) => {
       });
     }
 
+    const selectedWorkerId =
+      workerId == null || String(workerId).trim() === ''
+        ? null
+        : String(workerId).trim();
+
+    // Assigning a worker means the report is in progress.
+    const finalStatus = selectedWorkerId ? 'In Progress' : status;
+
     const pool = await connectDB();
 
-    const reportResult = await pool.request()
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    transactionStarted = true;
+
+    // Lock the report while the changes are being saved.
+    const reportResult = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, reportId)
       .query(`
         SELECT *
-        FROM Reports
+        FROM Reports WITH (UPDLOCK, HOLDLOCK)
         WHERE ReportID = @reportId
       `);
 
     if (reportResult.recordset.length === 0) {
+      await transaction.rollback();
+      transactionStarted = false;
+
       return res.status(404).json({
         success: false,
         message: 'Report not found.',
@@ -350,38 +401,187 @@ router.put('/:id/status', verifyToken, async (req, res) => {
     const report = reportResult.recordset[0];
 
     if (!isReportInOfficerWard(report, officer)) {
+      await transaction.rollback();
+      transactionStarted = false;
+
       return res.status(403).json({
         success: false,
         message: 'You cannot update reports outside your ward.',
       });
     }
 
-    // A report can only be resolved after its assigned Worker
-    // has completed the related task.
-    if (status === 'Resolved') {
-      const taskResult = await pool.request()
+    if (
+      String(report.Status).toLowerCase() === 'resolved' ||
+      String(report.Status).toLowerCase() === 'rejected'
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'Report is already closed.',
+      });
+    }
+
+    let newlyAssigned = false;
+
+    // Validate and assign the selected worker within this transaction.
+    if (selectedWorkerId) {
+      const workerResult = await new sql.Request(transaction)
+        .input('workerId', sql.NVarChar(128), selectedWorkerId)
+        .query(`
+          SELECT FirebaseUID, FullName, Email, Role,
+                 Municipality, WardNumber, Approved
+          FROM Users
+          WHERE FirebaseUID = @workerId
+        `);
+
+      if (workerResult.recordset.length === 0) {
+        await transaction.rollback();
+        transactionStarted = false;
+
+        return res.status(404).json({
+          success: false,
+          message: 'Selected worker was not found.',
+        });
+      }
+
+      const worker = workerResult.recordset[0];
+
+      if (
+        String(worker.Role).toLowerCase() !== 'worker' ||
+        !isApproved(worker.Approved)
+      ) {
+        await transaction.rollback();
+        transactionStarted = false;
+
+        return res.status(403).json({
+          success: false,
+          message: 'Selected worker is not an approved worker.',
+        });
+      }
+
+      if (
+        String(worker.Municipality).trim().toLowerCase() !==
+          String(officer.Municipality).trim().toLowerCase() ||
+        String(worker.WardNumber) !== String(officer.WardNumber)
+      ) {
+        await transaction.rollback();
+        transactionStarted = false;
+
+        return res.status(403).json({
+          success: false,
+          message: 'You can only assign workers from your own ward.',
+        });
+      }
+
+      // Check the latest task for this report.
+      const latestTaskResult = await new sql.Request(transaction)
+        .input('reportId', sql.BigInt, reportId)
+        .query(`
+          SELECT TOP 1 TaskID, WorkerID, Status
+          FROM WorkerTasks WITH (UPDLOCK, HOLDLOCK)
+          WHERE ReportID = @reportId
+          ORDER BY AssignedAt DESC, TaskID DESC
+        `);
+
+      const latestTask = latestTaskResult.recordset[0];
+
+      const activeTaskResult = await new sql.Request(transaction)
+        .input('reportId', sql.BigInt, reportId)
+        .query(`
+          SELECT TOP 1 TaskID, WorkerID
+          FROM WorkerTasks WITH (UPDLOCK, HOLDLOCK)
+          WHERE ReportID = @reportId
+            AND LOWER(Status) IN ('assigned', 'in progress')
+          ORDER BY AssignedAt DESC, TaskID DESC
+        `);
+
+      const activeTask = activeTaskResult.recordset[0];
+
+      if (
+        activeTask &&
+        String(activeTask.WorkerID) !== selectedWorkerId
+      ) {
+        await transaction.rollback();
+        transactionStarted = false;
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'This report already has an active task assigned to another worker.',
+        });
+      }
+
+      // Do not create a duplicate task if the same worker is already
+      // assigned, including when their previous task is completed.
+      const sameWorkerAlreadyLatest =
+        latestTask &&
+        String(latestTask.WorkerID) === selectedWorkerId;
+
+      if (!activeTask && !sameWorkerAlreadyLatest) {
+        await new sql.Request(transaction)
+          .input('reportId', sql.BigInt, reportId)
+          .input('workerId', sql.NVarChar(128), selectedWorkerId)
+          .input('officerId', sql.NVarChar(128), getUid(req))
+          .input('title', sql.NVarChar(200), report.Title)
+          .input('description', sql.NVarChar(sql.MAX), report.Description || '')
+          .input('location', sql.NVarChar(sql.MAX), report.Location || '')
+          .query(`
+            INSERT INTO WorkerTasks (
+              ReportID,
+              WorkerID,
+              AssignedBy,
+              Title,
+              Description,
+              Location,
+              Status,
+              AssignedAt
+            )
+            VALUES (
+              @reportId,
+              @workerId,
+              @officerId,
+              @title,
+              @description,
+              @location,
+              'Assigned',
+              SYSUTCDATETIME()
+            )
+          `);
+
+        newlyAssigned = true;
+      }
+    }
+
+    // A report can only be resolved after a worker task is completed.
+    if (finalStatus === 'Resolved') {
+      const taskResult = await new sql.Request(transaction)
         .input('reportId', sql.BigInt, reportId)
         .query(`
           SELECT TOP 1 TaskID
           FROM WorkerTasks
           WHERE ReportID = @reportId
             AND LOWER(Status) IN ('completed', 'task completed')
-          ORDER BY CompletedAt DESC
+          ORDER BY CompletedAt DESC, TaskID DESC
         `);
 
       if (taskResult.recordset.length === 0) {
+        await transaction.rollback();
+        transactionStarted = false;
+
         return res.status(400).json({
           success: false,
           message:
-            'This report cannot be resolved until its Worker task is completed.',
+            'This report cannot be resolved until its worker task is completed.',
         });
       }
     }
 
-    const updateResult = await pool.request()
+    const updateResult = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, reportId)
-      .input('officerId', sql.NVarChar(128), req.user.uid)
-      .input('status', sql.NVarChar(40), status)
+      .input('officerId', sql.NVarChar(128), getUid(req))
+      .input('status', sql.NVarChar(40), finalStatus)
       .input(
         'officerRemarks',
         sql.NVarChar(sql.MAX),
@@ -394,47 +594,77 @@ router.put('/:id/status', verifyToken, async (req, res) => {
           OfficerRemarks = @officerRemarks,
           AssignedOfficerID = @officerId,
           UpdatedAt = SYSUTCDATETIME()
-        OUTPUT INSERTED.*
         WHERE ReportID = @reportId
       `);
 
-// Notify the citizen only when the report status actually changes.
-if (String(report.Status) !== String(status)) {
-  let notificationTitle = 'Report Status Updated';
-  let notificationMessage = `Your report "${report.Title}" is now ${status}.`;
+    await transaction.commit();
+    transactionStarted = false;
 
-  if (status === 'In Progress') {
-    notificationTitle = 'Work Has Started';
-    notificationMessage =
-      `Work on your report "${report.Title}" is now in progress.`;
-  }
+    // Notifications are sent after the database transaction commits.
+    // A notification failure will not undo the saved report changes.
+    if (newlyAssigned && selectedWorkerId) {
+      await notifySafely({
+        recipientId: selectedWorkerId,
+        title: 'New Task Assigned',
+        message: `You have been assigned to report "${report.Title}".`,
+        type: 'WORKER_TASK_ASSIGNED',
+        relatedId: reportId,
+      });
+    }
 
-  if (status === 'Resolved') {
-    notificationTitle = 'Report Resolved';
-    notificationMessage =
-      `Your report "${report.Title}" has been resolved.`;
-  }
+    if (String(report.Status) !== String(finalStatus)) {
+      let notificationTitle = 'Report Status Updated';
+      let notificationMessage =
+        `Your report "${report.Title}" is now ${finalStatus}.`;
 
-  await createNotification({
-    recipientId: report.CitizenID,
-    title: notificationTitle,
-    message: notificationMessage,
-    type: 'REPORT_STATUS_UPDATED',
-    relatedId: reportId,
-  });
-}
+      if (finalStatus === 'In Progress') {
+        notificationTitle = 'Work Has Started';
+        notificationMessage =
+          `Work on your report "${report.Title}" is now in progress.`;
+      }
 
-return res.json({
-  success: true,
-  message: 'Report updated successfully.',
-  report: updateResult.recordset[0],
-});
+      if (finalStatus === 'Resolved') {
+        notificationTitle = 'Report Resolved';
+        notificationMessage =
+          `Your report "${report.Title}" has been resolved.`;
+      }
+
+      await notifySafely({
+        recipientId: report.CitizenID,
+        title: notificationTitle,
+        message: notificationMessage,
+        type: 'REPORT_STATUS_UPDATED',
+        relatedId: reportId,
+      });
+    }
+
+    // Return the updated report together with its latest worker details.
+    const updatedResult = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        ${reportWithWorkerSql}
+        WHERE r.ReportID = @reportId
+      `);
+
+    return res.json({
+      success: true,
+      message: 'Report changes saved successfully.',
+      report: updatedResult.recordset[0],
+    });
   } catch (error) {
-    console.error('Update report error:', error.message);
+    if (transactionStarted && transaction) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error('Transaction rollback error:', rollbackError.message);
+      }
+    }
+
+    console.error('Save report changes error:', error);
 
     return res.status(500).json({
       success: false,
-      message: 'Unable to update the report.',
+      message: 'Unable to save report changes.',
     });
   }
 });

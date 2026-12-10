@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/app_settings.dart';
 import '../../shared/models/report_model.dart';
-import '../../shared/services/report_service.dart';
+import '../../shared/services/api_service.dart';
 import 'report_details_screen.dart';
 
 const Color reportGreen = Color(0xFF07845B);
@@ -11,7 +11,10 @@ const Color reportInk = Color(0xFF19352A);
 const Color reportCream = Color(0xFFF7F8F3);
 const Color reportMuted = Color(0xFF89968E);
 
-// Shared translations.
+// --------------------------------------------------
+// TRANSLATIONS
+// --------------------------------------------------
+
 String reportText(String english) {
   if (AppSettings.instance.selectedLanguage != 'Nepali') {
     return english;
@@ -39,12 +42,15 @@ String reportText(String english) {
     'कृपया आफ्नो इन्टरनेट जडान जाँच गरी फेरि प्रयास गर्नुहोस्।',
     'Retry': 'पुनः प्रयास गर्नुहोस्',
     'Loading reports...': 'रिपोर्टहरू लोड हुँदैछन्...',
-    'Task Assigned': 'काम तोकिएको',
-    'Task Completed – Awaiting Verification': 'काम सम्पन्न – प्रमाणीकरण बाँकी',
+    'Assigned to': 'नियुक्त गरिएको',
   };
 
   return translations[english] ?? english;
 }
+
+// --------------------------------------------------
+// ALL REPORTS SCREEN
+// --------------------------------------------------
 
 class AllReportsScreen extends StatefulWidget {
   const AllReportsScreen({super.key});
@@ -54,21 +60,54 @@ class AllReportsScreen extends StatefulWidget {
 }
 
 class _AllReportsScreenState extends State<AllReportsScreen> {
-  final TextEditingController searchController = TextEditingController();
-  final ReportService reportService = ReportService();
+  final TextEditingController searchController =
+  TextEditingController();
 
   String selectedFilter = 'All';
 
-  late Stream<List<ReportModel>> reportsStream;
+  late Future<List<ReportModel>> reportsFuture;
 
   @override
   void initState() {
     super.initState();
-    loadReports();
+    reportsFuture = loadReports();
   }
 
-  void loadReports() {
-    reportsStream = reportService.allReports();
+  // --------------------------------------------------
+  // LOAD OFFICER REPORTS FROM SQL SERVER API
+  // --------------------------------------------------
+
+  Future<List<ReportModel>> loadReports() async {
+    final response = await ApiService.getOfficerReports();
+
+    return response.map((item) {
+      return ReportModel.fromMap(
+        Map<String, dynamic>.from(item),
+      );
+    }).toList();
+  }
+
+  void refreshReports() {
+    setState(() {
+      reportsFuture = loadReports();
+    });
+  }
+
+  Future<void> openReport(ReportModel report) async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReportDetailsScreen(
+          reportId: report.id.toString(),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (result == true) {
+      refreshReports();
+    }
   }
 
   @override
@@ -77,7 +116,10 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
     super.dispose();
   }
 
-  // Convert SQL report status into the status categories used by this screen.
+  // --------------------------------------------------
+  // NORMALIZE STATUS
+  // --------------------------------------------------
+
   String displayStatus(String status) {
     final normalized = status.toLowerCase().trim();
 
@@ -90,11 +132,15 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
     return status;
   }
 
-  // Select an icon and color according to the report category.
+  // --------------------------------------------------
+  // CATEGORY ICON AND COLORS
+  // --------------------------------------------------
+
   Map<String, dynamic> categoryStyle(String category) {
     final value = category.toLowerCase();
 
-    if (value.contains('road') || value.contains('infrastructure')) {
+    if (value.contains('road') ||
+        value.contains('infrastructure')) {
       return {
         'icon': Icons.add_road_rounded,
         'color': const Color(0xFFD18A24),
@@ -135,18 +181,38 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
     };
   }
 
+  // --------------------------------------------------
+  // FORMAT DATE
+  // --------------------------------------------------
+
   String formatDate(DateTime? date) {
     if (date == null) return 'Date unavailable';
 
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
 
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
-  List<Map<String, dynamic>> convertReports(List<ReportModel> items) {
+  // --------------------------------------------------
+  // CONVERT REPORT MODELS
+  // --------------------------------------------------
+
+  List<Map<String, dynamic>> convertReports(
+      List<ReportModel> items,
+      ) {
     return items.map((report) {
       final style = categoryStyle(report.category);
 
@@ -171,9 +237,16 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
         'color': style['color'],
         'light': style['light'],
         'imageUrl': report.imageUrl,
+        'assignedWorkerId': report.assignedWorkerId,
+        'assignedWorkerName': report.assignedWorkerName,
+        'assignedWorkerEmail': report.assignedWorkerEmail,
       };
     }).toList();
   }
+
+  // --------------------------------------------------
+  // SEARCH AND FILTER
+  // --------------------------------------------------
 
   List<Map<String, dynamic>> filteredReports(
       List<Map<String, dynamic>> reports,
@@ -184,7 +257,11 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
       final matchesSearch =
           report['title'].toString().toLowerCase().contains(query) ||
               report['category'].toString().toLowerCase().contains(query) ||
-              report['location'].toString().toLowerCase().contains(query);
+              report['location'].toString().toLowerCase().contains(query) ||
+              (report['assignedWorkerName'] ?? '')
+                  .toString()
+                  .toLowerCase()
+                  .contains(query);
 
       final matchesFilter = selectedFilter == 'All' ||
           report['status'] == selectedFilter;
@@ -193,27 +270,18 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
     }).toList();
   }
 
-  int countStatus(List<Map<String, dynamic>> reports, String status) {
-    return reports.where((report) => report['status'] == status).length;
+  int countStatus(
+      List<Map<String, dynamic>> reports,
+      String status,
+      ) {
+    return reports.where((report) {
+      return report['status'] == status;
+    }).length;
   }
 
-  Future<void> openReport(Map<String, dynamic> report) async {
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ReportDetailsScreen(
-          reportId: report['id'].toString(),
-        ),
-      ),
-    );
-
-    if (result == true) {
-      setState(() {
-        reportsStream = ReportService().allReports();
-      });
-    }
-  }
-
+  // --------------------------------------------------
+  // BUILD SCREEN
+  // --------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -230,10 +298,11 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
         return Scaffold(
           backgroundColor: theme.scaffoldBackgroundColor,
           body: SafeArea(
-            child: StreamBuilder<List<ReportModel>>(
-              stream: reportsStream,
+            child: FutureBuilder<List<ReportModel>>(
+              future: reportsFuture,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting &&
+                if (snapshot.connectionState ==
+                    ConnectionState.waiting &&
                     !snapshot.hasData) {
                   return Center(
                     child: Column(
@@ -284,9 +353,7 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                           ),
                           const SizedBox(height: 16),
                           ElevatedButton(
-                            onPressed: () {
-                              setState(loadReports);
-                            },
+                            onPressed: refreshReports,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: reportGreen,
                               foregroundColor: Colors.white,
@@ -299,7 +366,10 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                   );
                 }
 
-                final reports = convertReports(snapshot.data ?? []);
+                final reports = convertReports(
+                  snapshot.data ?? [],
+                );
+
                 final visibleReports = filteredReports(reports);
 
                 return CustomScrollView(
@@ -307,11 +377,17 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                     // HEADER
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 15, 20, 12),
+                        padding: const EdgeInsets.fromLTRB(
+                          12,
+                          15,
+                          20,
+                          12,
+                        ),
                         child: Row(
                           children: [
                             IconButton(
-                              onPressed: () => Navigator.pop(context),
+                              onPressed: () =>
+                                  Navigator.pop(context),
                               icon: Icon(
                                 Icons.arrow_back_rounded,
                                 color: textColor,
@@ -323,7 +399,8 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                               width: 44,
                               decoration: BoxDecoration(
                                 color: reportGreen,
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius:
+                                BorderRadius.circular(14),
                               ),
                               child: const Icon(
                                 Icons.assignment_rounded,
@@ -334,7 +411,8 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment:
+                                CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     reportText('All Reports'),
@@ -346,7 +424,9 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    reportText('Manage community complaints'),
+                                    reportText(
+                                      'Manage community complaints',
+                                    ),
                                     style: TextStyle(
                                       color: mutedColor,
                                       fontSize: 11,
@@ -357,10 +437,8 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             ),
                             IconButton(
                               tooltip: 'Refresh',
-                              onPressed: () {
-                                setState(loadReports);
-                              },
-                              icon: Icon(
+                              onPressed: refreshReports,
+                              icon: const Icon(
                                 Icons.refresh_rounded,
                                 color: reportGreen,
                               ),
@@ -373,7 +451,12 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                     // SUMMARY BANNER
                     SliverToBoxAdapter(
                       child: Container(
-                        margin: const EdgeInsets.fromLTRB(20, 15, 20, 20),
+                        margin: const EdgeInsets.fromLTRB(
+                          20,
+                          15,
+                          20,
+                          20,
+                        ),
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
@@ -385,7 +468,9 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                           borderRadius: BorderRadius.circular(23),
                           boxShadow: [
                             BoxShadow(
-                              color: reportGreen.withValues(alpha: 0.17),
+                              color: reportGreen.withValues(
+                                alpha: 0.17,
+                              ),
                               blurRadius: 14,
                               offset: const Offset(0, 6),
                             ),
@@ -395,7 +480,8 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                           children: [
                             Expanded(
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment:
+                                CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     reportText('REPORT OVERVIEW'),
@@ -416,7 +502,9 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                                     ),
                                   ),
                                   Text(
-                                    reportText('Total complaints received'),
+                                    reportText(
+                                      'Total complaints received',
+                                    ),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 11,
@@ -429,7 +517,9 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                               height: 76,
                               width: 76,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.15),
+                                color: Colors.white.withValues(
+                                  alpha: 0.15,
+                                ),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -446,13 +536,18 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                     // STATUS SUMMARY
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
                               child: SummaryCard(
                                 title: 'Pending',
-                                value: countStatus(reports, 'Pending').toString(),
+                                value: countStatus(
+                                  reports,
+                                  'Pending',
+                                ).toString(),
                                 color: const Color(0xFFD18A24),
                                 light: const Color(0xFFFFF2DE),
                                 icon: Icons.schedule_rounded,
@@ -462,7 +557,10 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             Expanded(
                               child: SummaryCard(
                                 title: 'In Progress',
-                                value: countStatus(reports, 'In Progress').toString(),
+                                value: countStatus(
+                                  reports,
+                                  'In Progress',
+                                ).toString(),
                                 color: const Color(0xFF8055B1),
                                 light: const Color(0xFFF0E9F8),
                                 icon: Icons.autorenew_rounded,
@@ -472,7 +570,10 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             Expanded(
                               child: SummaryCard(
                                 title: 'Resolved',
-                                value: countStatus(reports, 'Resolved').toString(),
+                                value: countStatus(
+                                  reports,
+                                  'Resolved',
+                                ).toString(),
                                 color: reportGreen,
                                 light: const Color(0xFFE2F3E9),
                                 icon: Icons.check_circle_rounded,
@@ -486,13 +587,20 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                     // SEARCH FIELD
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 25, 20, 18),
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          25,
+                          20,
+                          18,
+                        ),
                         child: TextField(
                           controller: searchController,
                           onChanged: (_) => setState(() {}),
                           style: TextStyle(color: textColor),
                           decoration: InputDecoration(
-                            hintText: reportText('Search complaints...'),
+                            hintText: reportText(
+                              'Search complaints...',
+                            ),
                             hintStyle: TextStyle(
                               color: mutedColor,
                               fontSize: 13,
@@ -501,29 +609,39 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                               Icons.search_rounded,
                               color: reportGreen,
                             ),
-                            suffixIcon: searchController.text.isNotEmpty
+                            suffixIcon:
+                            searchController.text.isNotEmpty
                                 ? IconButton(
                               onPressed: () {
                                 searchController.clear();
                                 setState(() {});
                               },
-                              icon: const Icon(Icons.close_rounded),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                              ),
                             )
                                 : null,
                             filled: true,
                             fillColor: cardColor,
                             contentPadding:
-                            const EdgeInsets.symmetric(vertical: 16),
+                            const EdgeInsets.symmetric(
+                              vertical: 16,
+                            ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(17),
+                              borderRadius:
+                              BorderRadius.circular(17),
                               borderSide: BorderSide.none,
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(17),
-                              borderSide: BorderSide(color: borderColor),
+                              borderRadius:
+                              BorderRadius.circular(17),
+                              borderSide: BorderSide(
+                                color: borderColor,
+                              ),
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(17),
+                              borderRadius:
+                              BorderRadius.circular(17),
                               borderSide: const BorderSide(
                                 color: reportGreen,
                                 width: 1.5,
@@ -539,7 +657,9 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                       child: SizedBox(
                         height: 43,
                         child: ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
                           scrollDirection: Axis.horizontal,
                           children: [
                             'All',
@@ -547,12 +667,17 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                             'In Progress',
                             'Resolved',
                           ].map((filter) {
-                            final selected = selectedFilter == filter;
+                            final selected =
+                                selectedFilter == filter;
 
                             return Padding(
-                              padding: const EdgeInsets.only(right: 9),
+                              padding: const EdgeInsets.only(
+                                right: 9,
+                              ),
                               child: ChoiceChip(
-                                label: Text(reportText(filter)),
+                                label: Text(
+                                  reportText(filter),
+                                ),
                                 selected: selected,
                                 showCheckmark: false,
                                 onSelected: (_) {
@@ -563,15 +688,20 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                                 backgroundColor: cardColor,
                                 selectedColor: reportGreen,
                                 side: BorderSide(
-                                  color: selected ? reportGreen : borderColor,
+                                  color: selected
+                                      ? reportGreen
+                                      : borderColor,
                                 ),
                                 labelStyle: TextStyle(
-                                  color: selected ? Colors.white : textColor,
+                                  color: selected
+                                      ? Colors.white
+                                      : textColor,
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(13),
+                                  borderRadius:
+                                  BorderRadius.circular(13),
                                 ),
                               ),
                             );
@@ -583,7 +713,12 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                     // REPORT LIST TITLE
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 25, 20, 13),
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          25,
+                          20,
+                          13,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -647,17 +782,39 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
                       )
                     else
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          30,
+                        ),
                         sliver: SliverList(
                           delegate: SliverChildBuilderDelegate(
                                 (context, index) {
-                              final report = visibleReports[index];
+                              final report =
+                              visibleReports[index];
 
                               return Padding(
-                                padding: const EdgeInsets.only(bottom: 13),
+                                padding: const EdgeInsets.only(
+                                  bottom: 13,
+                                ),
                                 child: ReportCard(
                                   report: report,
-                                  onTap: () => openReport(report),
+                                  onTap: () {
+                                    final original = reports.firstWhere(
+                                          (item) =>
+                                      item['id'].toString() ==
+                                          report['id'].toString(),
+                                    );
+
+                                    final model = snapshot.data!.firstWhere(
+                                          (item) =>
+                                      item.id.toString() ==
+                                          original['id'].toString(),
+                                    );
+
+                                    openReport(model);
+                                  },
                                 ),
                               );
                             },
@@ -676,7 +833,10 @@ class _AllReportsScreenState extends State<AllReportsScreen> {
   }
 }
 
+// --------------------------------------------------
 // SUMMARY CARD
+// --------------------------------------------------
+
 class SummaryCard extends StatelessWidget {
   final String title;
   final String value;
@@ -707,7 +867,9 @@ class SummaryCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border.all(
+          color: colors.outlineVariant,
+        ),
       ),
       child: Column(
         children: [
@@ -715,10 +877,16 @@ class SummaryCard extends StatelessWidget {
             height: 35,
             width: 35,
             decoration: BoxDecoration(
-              color: isDark ? colors.surfaceContainerHighest : light,
+              color: isDark
+                  ? colors.surfaceContainerHighest
+                  : light,
               borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(icon, color: color, size: 19),
+            child: Icon(
+              icon,
+              color: color,
+              size: 19,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -745,7 +913,10 @@ class SummaryCard extends StatelessWidget {
   }
 }
 
+// --------------------------------------------------
 // REPORT CARD
+// --------------------------------------------------
+
 class ReportCard extends StatelessWidget {
   final Map<String, dynamic> report;
   final VoidCallback onTap;
@@ -765,6 +936,9 @@ class ReportCard extends StatelessWidget {
     final color = report['color'] as Color;
     final light = report['light'] as Color;
 
+    final workerName =
+    (report['assignedWorkerName'] ?? '').toString().trim();
+
     return Material(
       color: colors.surface,
       borderRadius: BorderRadius.circular(20),
@@ -775,7 +949,9 @@ class ReportCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: colors.outlineVariant),
+            border: Border.all(
+              color: colors.outlineVariant,
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(
@@ -809,10 +985,13 @@ class ReportCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment:
+                      CrossAxisAlignment.start,
                       children: [
                         Text(
                           report['title'].toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.onSurface,
                             fontSize: 14,
@@ -836,9 +1015,48 @@ class ReportCard extends StatelessWidget {
                   ),
                 ],
               ),
+
+              // ASSIGNED WORKER
+              if (workerName.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.engineering_outlined,
+                      color: reportGreen,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      '${reportText('Assigned to')}: ',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 10,
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        workerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: reportGreen,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+
               const SizedBox(height: 15),
-              Divider(height: 1, color: colors.outlineVariant),
+              Divider(
+                height: 1,
+                color: colors.outlineVariant,
+              ),
               const SizedBox(height: 13),
+
               Row(
                 children: [
                   Icon(
@@ -873,7 +1091,9 @@ class ReportCard extends StatelessWidget {
                   ),
                 ],
               ),
+
               const SizedBox(height: 13),
+
               Row(
                 children: [
                   Container(
@@ -889,10 +1109,16 @@ class ReportCard extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.circle, color: color, size: 8),
+                        Icon(
+                          Icons.circle,
+                          color: color,
+                          size: 8,
+                        ),
                         const SizedBox(width: 6),
                         Text(
-                          reportText(report['status'].toString()),
+                          reportText(
+                            report['status'].toString(),
+                          ),
                           style: TextStyle(
                             color: color,
                             fontSize: 10,

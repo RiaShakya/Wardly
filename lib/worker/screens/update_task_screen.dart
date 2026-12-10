@@ -25,8 +25,7 @@ class _WorkerUpdateTaskScreenState
   final TextEditingController notesController =
   TextEditingController();
 
-  static const String completedStatus =
-      'Completed - Awaiting Verification';
+  static const String completedStatus = 'Completed';
 
   String selectedStatus = 'In Progress';
   bool isSaving = false;

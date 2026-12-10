@@ -29,6 +29,7 @@ function sameWard(first, second) {
 
 async function sendNotification(notification) {
   try {
+    if (!notification.recipientId) return;
     await createNotification(notification);
   } catch (error) {
     console.error('Notification error:', error.message);
@@ -56,9 +57,7 @@ async function getApprovedOfficer(uid) {
       WHERE FirebaseUID = @uid
     `);
 
-  if (result.recordset.length === 0) {
-    return null;
-  }
+  if (result.recordset.length === 0) return null;
 
   const officer = result.recordset[0];
 
@@ -95,9 +94,7 @@ async function getWorker(uid) {
       WHERE FirebaseUID = @uid
     `);
 
-  if (result.recordset.length === 0) {
-    return null;
-  }
+  if (result.recordset.length === 0) return null;
 
   const worker = result.recordset[0];
 
@@ -140,7 +137,6 @@ router.post('/assign', verifyToken, async (req, res) => {
     }
 
     const { reportId, workerId } = req.body;
-
     const id = Number(reportId);
 
     if (
@@ -177,7 +173,6 @@ router.post('/assign', verifyToken, async (req, res) => {
     await transaction.begin();
     transactionStarted = true;
 
-    // Lock the report while checking and assigning it.
     const reportResult = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, id)
       .query(`
@@ -198,7 +193,6 @@ router.post('/assign', verifyToken, async (req, res) => {
 
     const report = reportResult.recordset[0];
 
-    // Report must belong to the Officer's municipality and ward.
     if (!sameWard(report, officer)) {
       await transaction.rollback();
       transactionStarted = false;
@@ -223,7 +217,6 @@ router.post('/assign', verifyToken, async (req, res) => {
       });
     }
 
-    // Prevent multiple active tasks for the same report.
     const existingTask = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, id)
       .query(`
@@ -243,22 +236,13 @@ router.post('/assign', verifyToken, async (req, res) => {
       });
     }
 
-    // Insert Worker task.
     const taskResult = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, id)
       .input('workerId', sql.NVarChar(128), worker.FirebaseUID)
       .input('officerId', sql.NVarChar(128), officerId)
       .input('title', sql.NVarChar(400), report.Title || 'Assigned Report')
-      .input(
-        'description',
-        sql.NVarChar(sql.MAX),
-        report.Description || ''
-      )
-      .input(
-        'location',
-        sql.NVarChar(sql.MAX),
-        report.Location || ''
-      )
+      .input('description', sql.NVarChar(sql.MAX), report.Description || '')
+      .input('location', sql.NVarChar(sql.MAX), report.Location || '')
       .query(`
         INSERT INTO WorkerTasks (
           ReportID,
@@ -283,7 +267,6 @@ router.post('/assign', verifyToken, async (req, res) => {
         )
       `);
 
-    // Update the report.
     await new sql.Request(transaction)
       .input('reportId', sql.BigInt, id)
       .input('officerId', sql.NVarChar(128), officerId)
@@ -301,7 +284,6 @@ router.post('/assign', verifyToken, async (req, res) => {
 
     const task = taskResult.recordset[0];
 
-    // Notify Worker after successful assignment.
     await sendNotification({
       recipientId: worker.FirebaseUID,
       title: 'New Task Assigned',
@@ -310,7 +292,6 @@ router.post('/assign', verifyToken, async (req, res) => {
       relatedId: id,
     });
 
-    // Notify Citizen if work was not already in progress.
     if (String(report.Status).toLowerCase() !== 'in progress') {
       await sendNotification({
         recipientId: report.CitizenID,
@@ -516,15 +497,31 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
       });
     }
 
-    if (!['In Progress', 'Completed'].includes(status)) {
+    // Accept Flutter's "Completed" value and the database's
+    // "Completed - Awaiting Verification" value.
+    const incomingStatus = String(status || '').trim().toLowerCase();
+
+    let databaseStatus;
+
+    if (incomingStatus === 'in progress') {
+      databaseStatus = 'In Progress';
+    } else if (
+      incomingStatus === 'completed' ||
+      incomingStatus === 'completed - awaiting verification'
+    ) {
+      databaseStatus = 'Completed - Awaiting Verification';
+    } else {
       return res.status(400).json({
         success: false,
         message: 'Invalid task status.',
       });
     }
 
+    const isCompleting =
+      databaseStatus === 'Completed - Awaiting Verification';
+
     if (
-      status === 'Completed' &&
+      isCompleting &&
       !String(completionNotes || '').trim() &&
       !String(completionImageUrl || '').trim()
     ) {
@@ -559,18 +556,21 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     }
 
     const task = taskResult.recordset[0];
+    const currentTaskStatus = String(task.Status || '').trim().toLowerCase();
 
-    if (String(task.Status).toLowerCase() === 'completed') {
+    if (
+      currentTaskStatus === 'completed' ||
+      currentTaskStatus === 'completed - awaiting verification' ||
+      currentTaskStatus === 'verified'
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'This task has already been completed.',
+        message: 'This task has already been completed or verified.',
       });
     }
 
     if (
-      !['assigned', 'in progress'].includes(
-        String(task.Status).toLowerCase()
-      )
+      !['assigned', 'in progress'].includes(currentTaskStatus)
     ) {
       return res.status(400).json({
         success: false,
@@ -581,7 +581,7 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     const updateResult = await pool.request()
       .input('taskId', sql.BigInt, taskId)
       .input('workerId', sql.NVarChar(128), workerId)
-      .input('status', sql.NVarChar(60), status)
+      .input('status', sql.NVarChar(60), databaseStatus)
       .input(
         'completionNotes',
         sql.NVarChar(sql.MAX),
@@ -599,7 +599,7 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
           CompletionNotes = @completionNotes,
           CompletionImageURL = @completionImageUrl,
           CompletedAt = CASE
-            WHEN @status = 'Completed'
+            WHEN @status = 'Completed - Awaiting Verification'
               THEN SYSUTCDATETIME()
             ELSE NULL
           END
@@ -616,10 +616,9 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     }
 
     // Notify Citizen when work starts.
-    // The report remains In Progress until Officer verification.
     if (
-      status === 'In Progress' &&
-      String(task.Status).toLowerCase() !== 'in progress'
+      databaseStatus === 'In Progress' &&
+      currentTaskStatus !== 'in progress'
     ) {
       await sendNotification({
         recipientId: task.CitizenID,
@@ -631,7 +630,7 @@ router.put('/task/:id/status', verifyToken, async (req, res) => {
     }
 
     // Notify Officer and Citizen when Worker completes the task.
-    if (status === 'Completed') {
+    if (isCompleting) {
       if (task.AssignedBy) {
         await sendNotification({
           recipientId: task.AssignedBy,

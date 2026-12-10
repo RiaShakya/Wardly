@@ -291,6 +291,7 @@ class ApiService {
     required int reportId,
     required String status,
     String? officerRemarks,
+    String? workerId,
   }) async {
     final headers = await _headers();
 
@@ -300,6 +301,7 @@ class ApiService {
       body: jsonEncode({
         'status': status,
         'officerRemarks': officerRemarks,
+        'workerId': workerId,
       }),
     );
 
@@ -310,7 +312,7 @@ class ApiService {
     }
 
     throw Exception(
-      data['message'] ?? 'Unable to update the report.',
+      data['message'] ?? 'Unable to save report changes.',
     );
   }
 

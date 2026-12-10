@@ -1,8 +1,7 @@
 
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../shared/services/api_service.dart';
 import '../services/app_settings.dart';
 import 'all_reports_screen.dart';
 import 'notices_screen.dart';
@@ -26,25 +25,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   int selectedIndex = 0;
 
-  Future<DocumentSnapshot<Map<String, dynamic>>>? _officerFuture;
+  late Future<Map<String, dynamic>> _officerFuture;
+  late Future<List<dynamic>> _reportsFuture;
 
   @override
   void initState() {
     super.initState();
-    _officerFuture = _getOfficerData();
+    _refreshDashboard();
   }
 
-  Future<DocumentSnapshot<Map<String, dynamic>>> _getOfficerData() async {
-    final user = FirebaseAuth.instance.currentUser;
+  void _refreshDashboard() {
+    _officerFuture = ApiService.getMyProfile();
+    _reportsFuture = ApiService.getOfficerReports();
+  }
 
-    if (user == null) {
-      throw Exception('No logged-in officer found.');
-    }
-
-    return FirebaseFirestore.instance
-        .collection('officers')
-        .doc(user.uid)
-        .get();
+  Future<void> _reloadDashboard() async {
+    setState(_refreshDashboard);
+    await Future.wait([
+      _officerFuture,
+      _reportsFuture,
+    ]);
   }
 
   String t(String english) {
@@ -79,15 +79,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'Analytics': 'विश्लेषण',
       'View performance': 'कार्यसम्पादन हेर्नुहोस्',
       'My Workers': 'मेरा कर्मचारीहरू',
-      'Assign and manage workers': 'कर्मचारी नियुक्त तथा व्यवस्थापन गर्नुहोस्',
+      'Assign and manage workers':
+      'कर्मचारी नियुक्त तथा व्यवस्थापन गर्नुहोस्',
       'Recent Complaints': 'हालैका गुनासाहरू',
       'See all': 'सबै हेर्नुहोस्',
-      'Damaged Road': 'क्षतिग्रस्त सडक',
-      'Roads & Infrastructure': 'सडक तथा पूर्वाधार',
-      'Water Supply Problem': 'खानेपानी समस्या',
-      'Water Supply': 'खानेपानी',
-      'Garbage Collection Issue': 'फोहोर संकलन समस्या',
-      'Waste Management': 'फोहोर व्यवस्थापन',
       'WARDLY • SMART WARD MANAGEMENT':
       'वार्डली • स्मार्ट वडा व्यवस्थापन',
       'Home': 'गृहपृष्ठ',
@@ -97,9 +92,94 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'तोकिएको वडाको जानकारी लोड गर्न सकिएन।',
       'Please contact the administrator.':
       'कृपया प्रशासकलाई सम्पर्क गर्नुहोस्।',
+      'Unable to load complaints.': 'गुनासाहरू लोड गर्न सकिएन।',
+      'No complaints received yet.': 'अहिलेसम्म कुनै गुनासो प्राप्त भएको छैन।',
+      'No title': 'शीर्षक छैन',
     };
 
     return translations[english] ?? english;
+  }
+
+  // Handles SQL response keys without depending on their letter casing.
+  dynamic _value(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      if (data.containsKey(key) && data[key] != null) {
+        return data[key];
+      }
+
+      final actualKey = data.keys.cast<String?>().firstWhere(
+            (k) => k != null && k.toLowerCase() == key.toLowerCase(),
+        orElse: () => null,
+      );
+
+      if (actualKey != null && data[actualKey] != null) {
+        return data[actualKey];
+      }
+    }
+    return null;
+  }
+
+  String _reportStatus(Map<String, dynamic> report) {
+    return (_value(report, ['Status', 'status']) ?? 'Pending')
+        .toString()
+        .trim();
+  }
+
+  String _reportTitle(Map<String, dynamic> report) {
+    return (_value(report, [
+      'Title',
+      'ReportTitle',
+      'IssueTitle',
+      'Description',
+      'description',
+    ]) ??
+        t('No title'))
+        .toString();
+  }
+
+  String _reportCategory(Map<String, dynamic> report) {
+    return (_value(report, ['Category', 'category']) ?? 'General')
+        .toString();
+  }
+
+  String _reportId(Map<String, dynamic> report) {
+    return (_value(report, [
+      'ReportID',
+      'ReportId',
+      'Id',
+      'id',
+    ]) ??
+        '')
+        .toString();
+  }
+
+  int _countStatus(List<dynamic> reports, String status) {
+    return reports.where((item) {
+      if (item is! Map) return false;
+
+      final current = _reportStatus(
+        Map<String, dynamic>.from(item),
+      ).toLowerCase();
+
+      return current == status.toLowerCase();
+    }).length;
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'pending':
+        return const Color(0xFFFFA726);
+      case 'in progress':
+        return const Color(0xFF3985D6);
+      case 'resolved':
+      case 'verified':
+        return green;
+      case 'rejected':
+      case 'cancelled':
+        return Colors.red;
+      default:
+        return Colors.blueGrey;
+    }
   }
 
   void openScreen(Widget screen) {
@@ -131,6 +211,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ).then((_) {
         if (mounted) {
           setState(() => selectedIndex = 0);
+          _refreshDashboard();
         }
       });
     } else {
@@ -139,8 +220,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildAssignedWardCard(BuildContext context) {
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: _officerFuture ??= _getOfficerData(),
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _officerFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Container(
@@ -154,50 +235,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
           );
         }
 
-        if (snapshot.hasError ||
-            !snapshot.hasData ||
-            !snapshot.data!.exists) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.error_outline, color: Colors.red),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    '${t('Unable to load assigned ward information.')}\n'
-                        '${t('Please contact the administrator.')}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _officerFuture = _getOfficerData();
-                    });
-                  },
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
+        final response = snapshot.data;
+        final user = response?['user'];
+
+        if (snapshot.hasError || user is! Map) {
+          return _errorCard(
+            context,
+            t('Unable to load assigned ward information.'),
+                () {
+              setState(() {
+                _officerFuture = ApiService.getMyProfile();
+              });
+            },
           );
         }
 
-        final data = snapshot.data!.data();
-
-        if (data == null) {
-          return const SizedBox.shrink();
-        }
+        final officer = Map<String, dynamic>.from(user);
 
         final municipality =
-            data['municipality']?.toString() ?? 'Not assigned';
+            _value(officer, ['Municipality'])?.toString() ??
+                'Not assigned';
+
         final wardNumber =
-            data['wardNumber']?.toString() ?? 'Not assigned';
+            _value(officer, ['WardNumber'])?.toString() ??
+                'Not assigned';
 
         return Container(
           width: double.infinity,
@@ -280,435 +341,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: AppSettings.instance,
-      builder: (context, child) {
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        final isDark = theme.brightness == Brightness.dark;
-        final textColor = colors.onSurface;
-        final mutedColor =
-            theme.textTheme.bodySmall?.color ?? colors.onSurfaceVariant;
-
-        return Scaffold(
-          backgroundColor:
-          isDark ? theme.scaffoldBackgroundColor : pageColor,
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 25),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header
-                  Row(
-                    children: [
-                      Container(
-                        height: 47,
-                        width: 47,
-                        decoration: BoxDecoration(
-                          color: green,
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: const Icon(
-                          Icons.location_city_rounded,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'WARDLY',
-                              style: TextStyle(
-                                color: isDark ? colors.primary : darkGreen,
-                                fontSize: 21,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.5,
-                              ),
-                            ),
-                            Text(
-                              t('WARD OFFICER PORTAL'),
-                              style: TextStyle(
-                                color: mutedColor,
-                                fontSize: 9,
-                                letterSpacing: 1.1,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: t('Notifications'),
-                        onPressed: () {
-                          openScreen(NotificationsScreen());
-                        },
-                        icon: Icon(
-                          Icons.notifications_none_rounded,
-                          color: isDark ? colors.primary : darkGreen,
-                          size: 26,
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => openScreen(ProfileScreen()),
-                        borderRadius: BorderRadius.circular(30),
-                        child: CircleAvatar(
-                          backgroundColor: isDark
-                              ? colors.surfaceContainerHighest
-                              : const Color(0xFFE0F1E7),
-                          child: Icon(
-                            Icons.person_rounded,
-                            color: isDark ? colors.primary : green,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 23),
-
-                  // Assigned ward
-                  _buildAssignedWardCard(context),
-
-                  const SizedBox(height: 25),
-
-                  Text(
-                    t('Good Morning! 👋'),
-                    style: TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                      color: textColor,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    t('Here is what is happening in your ward today.'),
-                    style: TextStyle(fontSize: 13, color: mutedColor),
-                  ),
-
-                  const SizedBox(height: 23),
-
-                  // Total complaints
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [green, darkGreen],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(23),
-                      boxShadow: [
-                        BoxShadow(
-                          color: green.withValues(alpha: 0.20),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.analytics_outlined,
-                              color: Colors.white70,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              t('TOTAL COMPLAINTS'),
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                letterSpacing: 1.2,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 13),
-                        const Text(
-                          '120',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 43,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          t('Complaints received so far'),
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        Container(height: 1, color: Colors.white24),
-                        const SizedBox(height: 15),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.trending_up_rounded,
-                              color: Color(0xFFB9F6CA),
-                              size: 19,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                t('Keep working towards a better ward'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 26),
-
-                  _sectionTitle(t('Complaint Overview'), textColor),
-                  const SizedBox(height: 14),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _statCard(
-                          'Pending',
-                          '35',
-                          Icons.pending_actions_rounded,
-                          const Color(0xFFFFA726),
-                          const Color(0xFFFFF5E7),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _statCard(
-                          'In Progress',
-                          '45',
-                          Icons.autorenew_rounded,
-                          const Color(0xFF3985D6),
-                          const Color(0xFFEAF3FF),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _statCard(
-                          'Resolved',
-                          '40',
-                          Icons.check_circle_outline_rounded,
-                          green,
-                          const Color(0xFFE7F5EC),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 27),
-
-                  // Quick Actions heading
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _sectionTitle(t('Quick Actions'), textColor),
-                      TextButton(
-                        onPressed: () => openPage(1),
-                        child: Text(
-                          t('View all'),
-                          style: const TextStyle(color: green),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // All Reports and Notices
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _actionCard(
-                          'All Reports',
-                          'Manage complaints',
-                          Icons.assignment_rounded,
-                          const Color(0xFFE8F5EC),
-                          green,
-                              () => openPage(1),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _actionCard(
-                          'Notices',
-                          'Publish updates',
-                          Icons.campaign_rounded,
-                          const Color(0xFFFFF2E2),
-                          const Color(0xFFE89A27),
-                              () => openPage(2),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // Projects and Analytics
-
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _actionCard(
-                          'Projects',
-                          'Ward development',
-                          Icons.apartment_rounded,
-                          const Color(0xFFEAF1FF),
-                          const Color(0xFF477BD1),
-                              () => openPage(3),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _actionCard(
-                          'Analytics',
-                          'View performance',
-                          Icons.bar_chart_rounded,
-                          const Color(0xFFF2EBFF),
-                          const Color(0xFF8A5BC4),
-                              () => openScreen(const AnalyticsScreen()),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // NEW: My Workers
-                  const SizedBox(height: 12),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _actionCard(
-                          'My Workers',
-                          'Assign and manage workers',
-                          Icons.groups_rounded,
-                          const Color(0xFFE8F5EC),
-                          green,
-                              () => openScreen(
-                            const OfficerWorkersScreen(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: SizedBox(),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 27),
-
-                  // Recent Complaints
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _sectionTitle(t('Recent Complaints'), textColor),
-                      TextButton(
-                        onPressed: () => openPage(1),
-                        child: Text(
-                          t('See all'),
-                          style: const TextStyle(color: green),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  _complaintCard(
-                    'Damaged Road',
-                    'Roads & Infrastructure',
-                    'WRD-001',
-                    'Pending',
-                    const Color(0xFFFFA726),
-                  ),
-                  _complaintCard(
-                    'Water Supply Problem',
-                    'Water Supply',
-                    'WRD-002',
-                    'In Progress',
-                    const Color(0xFF3985D6),
-                  ),
-                  _complaintCard(
-                    'Garbage Collection Issue',
-                    'Waste Management',
-                    'WRD-003',
-                    'Resolved',
-                    green,
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  Center(
-                    child: Text(
-                      t('WARDLY • SMART WARD MANAGEMENT'),
-                      style: TextStyle(
-                        color: mutedColor,
-                        fontSize: 10,
-                        letterSpacing: 1,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+  Widget _errorCard(
+      BuildContext context,
+      String message,
+      VoidCallback onRetry,
+      ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.red),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(fontSize: 12),
             ),
           ),
-
-          // Bottom Navigation
-          bottomNavigationBar: BottomNavigationBar(
-            currentIndex: selectedIndex,
-            onTap: openPage,
-            type: BottomNavigationBarType.fixed,
-            selectedItemColor: green,
-            unselectedItemColor: mutedColor,
-            backgroundColor: theme.colorScheme.surface,
-            selectedFontSize: 11,
-            unselectedFontSize: 10,
-            items: [
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.home_rounded),
-                label: t('Home'),
-              ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.assignment_rounded),
-                label: t('Reports'),
-              ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.campaign_rounded),
-                label: t('Notices'),
-              ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.apartment_rounded),
-                label: t('Projects'),
-              ),
-              BottomNavigationBarItem(
-                icon: const Icon(Icons.more_horiz_rounded),
-                label: t('More'),
-              ),
-            ],
+          IconButton(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
@@ -725,7 +385,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _statCard(
       String title,
-      String value,
+      int value,
       IconData icon,
       Color iconColor,
       Color iconBackground,
@@ -733,7 +393,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final theme = Theme.of(context);
     final textColor = theme.colorScheme.onSurface;
     final mutedColor =
-        theme.textTheme.bodySmall?.color ?? theme.colorScheme.onSurfaceVariant;
+        theme.textTheme.bodySmall?.color ??
+            theme.colorScheme.onSurfaceVariant;
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 7),
@@ -766,7 +427,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            value,
+            value.toString(),
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.bold,
@@ -795,7 +456,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final theme = Theme.of(context);
     final textColor = theme.colorScheme.onSurface;
     final mutedColor =
-        theme.textTheme.bodySmall?.color ?? theme.colorScheme.onSurfaceVariant;
+        theme.textTheme.bodySmall?.color ??
+            theme.colorScheme.onSurfaceVariant;
 
     return Material(
       color: theme.colorScheme.surface,
@@ -844,17 +506,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _complaintCard(
-      String title,
-      String category,
-      String id,
-      String status,
-      Color statusColor,
-      ) {
+  Widget _complaintCard(Map<String, dynamic> report) {
     final theme = Theme.of(context);
     final textColor = theme.colorScheme.onSurface;
     final mutedColor =
-        theme.textTheme.bodySmall?.color ?? theme.colorScheme.onSurfaceVariant;
+        theme.textTheme.bodySmall?.color ??
+            theme.colorScheme.onSurfaceVariant;
+
+    final title = _reportTitle(report);
+    final category = _reportCategory(report);
+    final id = _reportId(report);
+    final status = _reportStatus(report);
+    final statusColor = _statusColor(status);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 11),
@@ -898,7 +561,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  t(title),
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
@@ -907,7 +572,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${t(category)} • $id',
+                  '$category${id.isNotEmpty ? ' • $id' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 10, color: mutedColor),
                 ),
               ],
@@ -936,16 +603,541 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: AppSettings.instance,
+      builder: (context, child) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        final textColor = colors.onSurface;
+        final mutedColor =
+            theme.textTheme.bodySmall?.color ?? colors.onSurfaceVariant;
+
+        return Scaffold(
+          backgroundColor:
+          isDark ? theme.scaffoldBackgroundColor : pageColor,
+          body: SafeArea(
+            child: RefreshIndicator(
+              onRefresh: _reloadDashboard,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 25),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header
+                    Row(
+                      children: [
+                        Container(
+                          height: 47,
+                          width: 47,
+                          decoration: BoxDecoration(
+                            color: green,
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: const Icon(
+                            Icons.location_city_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'WARDLY',
+                                style: TextStyle(
+                                  color: isDark ? colors.primary : darkGreen,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
+                              Text(
+                                t('WARD OFFICER PORTAL'),
+                                style: TextStyle(
+                                  color: mutedColor,
+                                  fontSize: 9,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: t('Notifications'),
+                          onPressed: () {
+                            openScreen(NotificationsScreen());
+                          },
+                          icon: Icon(
+                            Icons.notifications_none_rounded,
+                            color: isDark ? colors.primary : darkGreen,
+                            size: 26,
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => openScreen(ProfileScreen()),
+                          borderRadius: BorderRadius.circular(30),
+                          child: CircleAvatar(
+                            backgroundColor: isDark
+                                ? colors.surfaceContainerHighest
+                                : const Color(0xFFE0F1E7),
+                            child: Icon(
+                              Icons.person_rounded,
+                              color: isDark ? colors.primary : green,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 23),
+
+                    _buildAssignedWardCard(context),
+
+                    const SizedBox(height: 25),
+
+                    Text(
+                      t('Good Morning! 👋'),
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      t('Here is what is happening in your ward today.'),
+                      style: TextStyle(fontSize: 13, color: mutedColor),
+                    ),
+
+                    const SizedBox(height: 23),
+
+                    // Live complaint statistics
+                    FutureBuilder<List<dynamic>>(
+                      future: _reportsFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(25),
+                            decoration: BoxDecoration(
+                              color: green,
+                              borderRadius: BorderRadius.circular(23),
+                            ),
+                            child: const Center(
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (snapshot.hasError || !snapshot.hasData) {
+                          return _errorCard(
+                            context,
+                            t('Unable to load complaints.'),
+                                () {
+                              setState(() {
+                                _reportsFuture =
+                                    ApiService.getOfficerReports();
+                              });
+                            },
+                          );
+                        }
+
+                        final reports = snapshot.data!;
+                        final total = reports.length;
+
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(22),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [green, darkGreen],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(23),
+                            boxShadow: [
+                              BoxShadow(
+                                color: green.withValues(alpha: 0.20),
+                                blurRadius: 18,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.analytics_outlined,
+                                    color: Colors.white70,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    t('TOTAL COMPLAINTS'),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                      letterSpacing: 1.2,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 13),
+                              Text(
+                                total.toString(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 43,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                t('Complaints received so far'),
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                              Container(
+                                height: 1,
+                                color: Colors.white24,
+                              ),
+                              const SizedBox(height: 15),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.trending_up_rounded,
+                                    color: Color(0xFFB9F6CA),
+                                    size: 19,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      t('Keep working towards a better ward'),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: 26),
+
+                    _sectionTitle(t('Complaint Overview'), textColor),
+                    const SizedBox(height: 14),
+
+                    FutureBuilder<List<dynamic>>(
+                      future: _reportsFuture,
+                      builder: (context, snapshot) {
+                        if (!snapshot.hasData) {
+                          return const SizedBox(
+                            height: 90,
+                            child: Center(
+                              child: CircularProgressIndicator(color: green),
+                            ),
+                          );
+                        }
+
+                        final reports = snapshot.data!;
+
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _statCard(
+                                'Pending',
+                                _countStatus(reports, 'Pending'),
+                                Icons.pending_actions_rounded,
+                                const Color(0xFFFFA726),
+                                const Color(0xFFFFF5E7),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _statCard(
+                                'In Progress',
+                                _countStatus(reports, 'In Progress'),
+                                Icons.autorenew_rounded,
+                                const Color(0xFF3985D6),
+                                const Color(0xFFEAF3FF),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _statCard(
+                                'Resolved',
+                                _countStatus(reports, 'Resolved'),
+                                Icons.check_circle_outline_rounded,
+                                green,
+                                const Color(0xFFE7F5EC),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: 27),
+
+                    // Quick Actions
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _sectionTitle(t('Quick Actions'), textColor),
+                        TextButton(
+                          onPressed: () => openPage(1),
+                          child: Text(
+                            t('View all'),
+                            style: const TextStyle(color: green),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _actionCard(
+                            'All Reports',
+                            'Manage complaints',
+                            Icons.assignment_rounded,
+                            const Color(0xFFE8F5EC),
+                            green,
+                                () => openPage(1),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _actionCard(
+                            'Notices',
+                            'Publish updates',
+                            Icons.campaign_rounded,
+                            const Color(0xFFFFF2E2),
+                            const Color(0xFFE89A27),
+                                () => openPage(2),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _actionCard(
+                            'Projects',
+                            'Ward development',
+                            Icons.apartment_rounded,
+                            const Color(0xFFEAF1FF),
+                            const Color(0xFF477BD1),
+                                () => openPage(3),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _actionCard(
+                            'Analytics',
+                            'View performance',
+                            Icons.bar_chart_rounded,
+                            const Color(0xFFF2EBFF),
+                            const Color(0xFF8A5BC4),
+                                () => openScreen(const AnalyticsScreen()),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _actionCard(
+                            'My Workers',
+                            'Assign and manage workers',
+                            Icons.groups_rounded,
+                            const Color(0xFFE8F5EC),
+                            green,
+                                () => openScreen(
+                              const OfficerWorkersScreen(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(child: SizedBox()),
+                      ],
+                    ),
+
+                    const SizedBox(height: 27),
+
+                    // Recent Complaints
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _sectionTitle(t('Recent Complaints'), textColor),
+                        TextButton(
+                          onPressed: () => openPage(1),
+                          child: Text(
+                            t('See all'),
+                            style: const TextStyle(color: green),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    FutureBuilder<List<dynamic>>(
+                      future: _reportsFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Center(
+                              child: CircularProgressIndicator(color: green),
+                            ),
+                          );
+                        }
+
+                        if (snapshot.hasError || !snapshot.hasData) {
+                          return Text(
+                            t('Unable to load complaints.'),
+                            style: TextStyle(color: mutedColor),
+                          );
+                        }
+
+                        final reports = snapshot.data!;
+
+                        if (reports.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: Center(
+                              child: Text(
+                                t('No complaints received yet.'),
+                                style: TextStyle(color: mutedColor),
+                              ),
+                            ),
+                          );
+                        }
+
+                        final recent = reports.take(3).toList();
+
+                        return Column(
+                          children: recent.map((item) {
+                            if (item is! Map) {
+                              return const SizedBox.shrink();
+                            }
+
+                            return _complaintCard(
+                              Map<String, dynamic>.from(item),
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    Center(
+                      child: Text(
+                        t('WARDLY • SMART WARD MANAGEMENT'),
+                        style: TextStyle(
+                          color: mutedColor,
+                          fontSize: 10,
+                          letterSpacing: 1,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: selectedIndex,
+            onTap: openPage,
+            type: BottomNavigationBarType.fixed,
+            selectedItemColor: green,
+            unselectedItemColor: mutedColor,
+            backgroundColor: theme.colorScheme.surface,
+            selectedFontSize: 11,
+            unselectedFontSize: 10,
+            items: [
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.home_rounded),
+                label: t('Home'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.assignment_rounded),
+                label: t('Reports'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.campaign_rounded),
+                label: t('Notices'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.apartment_rounded),
+                label: t('Projects'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.more_horiz_rounded),
+                label: t('More'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 // --------------------------------------------------
-// ANALYTICS SCREEN
+// ANALYTICS SCREEN - LIVE SQL REPORT DATA
 // --------------------------------------------------
 
-class AnalyticsScreen extends StatelessWidget {
+class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
 
+  @override
+  State<AnalyticsScreen> createState() => _AnalyticsScreenState();
+}
+
+class _AnalyticsScreenState extends State<AnalyticsScreen> {
   static const Color green = Color(0xFF087F5B);
+
+  late Future<List<dynamic>> _reportsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportsFuture = ApiService.getOfficerReports();
+  }
 
   String t(String english) {
     if (AppSettings.instance.selectedLanguage != 'Nepali') {
@@ -965,264 +1157,46 @@ class AnalyticsScreen extends StatelessWidget {
       'Resolution Rate': 'समाधान दर',
       'of complaints resolved': 'गुनासाहरू समाधान भएका छन्',
       'Category Overview': 'श्रेणीगत विवरण',
-      'Roads & Infrastructure': 'सडक तथा पूर्वाधार',
-      'Water Supply': 'खानेपानी',
-      'Waste Management': 'फोहोर व्यवस्थापन',
-      'Demo statistics': 'नमुना तथ्याङ्क',
-      'These figures are sample data and will be connected to live complaints later.':
-      'यी नमुना तथ्याङ्क हुन्। पछि वास्तविक गुनासाहरूसँग जोडिनेछन्।',
+      'Unable to load analytics.': 'विश्लेषण लोड गर्न सकिएन।',
+      'No complaint data available.': 'गुनासोको तथ्याङ्क उपलब्ध छैन।',
     };
 
     return translations[english] ?? english;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: AppSettings.instance,
-      builder: (context, child) {
-        final theme = Theme.of(context);
-        final isDark = theme.brightness == Brightness.dark;
-        final textColor = theme.colorScheme.onSurface;
-        final mutedColor =
-            theme.textTheme.bodySmall?.color ?? theme.colorScheme.onSurfaceVariant;
+  dynamic _value(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      if (data.containsKey(key) && data[key] != null) {
+        return data[key];
+      }
 
-        return Scaffold(
-          backgroundColor: theme.scaffoldBackgroundColor,
-          appBar: AppBar(
-            title: Text(t('Analytics')),
-            backgroundColor: theme.scaffoldBackgroundColor,
-            foregroundColor: textColor,
-            elevation: 0,
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t('Complaint Performance'),
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  t('Overview of complaints in your ward'),
-                  style: TextStyle(color: mutedColor, fontSize: 13),
-                ),
-                const SizedBox(height: 22),
+      final actualKey = data.keys.cast<String?>().firstWhere(
+            (k) => k != null && k.toLowerCase() == key.toLowerCase(),
+        orElse: () => null,
+      );
 
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [green, Color(0xFF102E25)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        t('Total Complaints'),
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '120',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+      if (actualKey != null && data[actualKey] != null) {
+        return data[actualKey];
+      }
+    }
 
-                const SizedBox(height: 25),
+    return null;
+  }
 
-                Text(
-                  t('Complaint Status Breakdown'),
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                  ),
-                ),
-                const SizedBox(height: 16),
+  int _count(List<dynamic> reports, String status) {
+    return reports.where((item) {
+      if (item is! Map) return false;
 
-                _progressItem(
-                  context,
-                  t('Pending'),
-                  35,
-                  120,
-                  const Color(0xFFFFA726),
-                ),
-                _progressItem(
-                  context,
-                  t('In Progress'),
-                  45,
-                  120,
-                  const Color(0xFF3985D6),
-                ),
-                _progressItem(
-                  context,
-                  t('Resolved'),
-                  40,
-                  120,
-                  green,
-                ),
+      final value = (_value(
+        Map<String, dynamic>.from(item),
+        ['Status'],
+      ) ??
+          'Pending')
+          .toString()
+          .toLowerCase();
 
-                const SizedBox(height: 25),
-
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(17),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.15 : 0.04,
-                        ),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        color: green,
-                        size: 38,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t('Resolution Rate'),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: textColor,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              t('of complaints resolved'),
-                              style: TextStyle(
-                                color: mutedColor,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Text(
-                        '33.3%',
-                        style: TextStyle(
-                          color: green,
-                          fontSize: 23,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 25),
-
-                Text(
-                  t('Category Overview'),
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                _categoryItem(
-                  context,
-                  Icons.add_road_rounded,
-                  t('Roads & Infrastructure'),
-                  '42',
-                ),
-                _categoryItem(
-                  context,
-                  Icons.water_drop_outlined,
-                  t('Water Supply'),
-                  '36',
-                ),
-                _categoryItem(
-                  context,
-                  Icons.delete_outline_rounded,
-                  t('Waste Management'),
-                  '42',
-                ),
-
-                const SizedBox(height: 20),
-
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? theme.colorScheme.surfaceContainerHighest
-                        : const Color(0xFFE8F5EC),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.info_outline_rounded,
-                        color: green,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t('Demo statistics'),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: textColor,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              t('These figures are sample data and will be connected to live complaints later.'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: mutedColor,
-                                height: 1.4,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+      return value == status.toLowerCase();
+    }).length;
   }
 
   Widget _progressItem(
@@ -1234,7 +1208,7 @@ class AnalyticsScreen extends StatelessWidget {
       ) {
     final theme = Theme.of(context);
     final textColor = theme.colorScheme.onSurface;
-    final percentage = count / total;
+    final percentage = total == 0 ? 0.0 : count / total;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 19),
@@ -1275,44 +1249,301 @@ class AnalyticsScreen extends StatelessWidget {
     );
   }
 
-  Widget _categoryItem(
-      BuildContext context,
-      IconData icon,
-      String title,
-      String count,
-      ) {
-    final theme = Theme.of(context);
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: AppSettings.instance,
+      builder: (context, child) {
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+        final textColor = theme.colorScheme.onSurface;
+        final mutedColor =
+            theme.textTheme.bodySmall?.color ??
+                theme.colorScheme.onSurfaceVariant;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: green, size: 23),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+        return Scaffold(
+          backgroundColor: theme.scaffoldBackgroundColor,
+          appBar: AppBar(
+            title: Text(t('Analytics')),
+            backgroundColor: theme.scaffoldBackgroundColor,
+            foregroundColor: textColor,
+            elevation: 0,
           ),
-          Text(
-            count,
-            style: const TextStyle(
-              color: green,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
+          body: FutureBuilder<List<dynamic>>(
+            future: _reportsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(
+                  child: CircularProgressIndicator(color: green),
+                );
+              }
+
+              if (snapshot.hasError || !snapshot.hasData) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          t('Unable to load analytics.'),
+                          style: TextStyle(color: mutedColor),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: () {
+                            setState(() {
+                              _reportsFuture =
+                                  ApiService.getOfficerReports();
+                            });
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              final reports = snapshot.data!;
+              final total = reports.length;
+              final pending = _count(reports, 'Pending');
+              final inProgress = _count(reports, 'In Progress');
+              final resolved = _count(reports, 'Resolved');
+
+              final resolutionRate =
+              total == 0 ? 0.0 : (resolved / total) * 100;
+
+              final categories = <String, int>{};
+
+              for (final item in reports) {
+                if (item is! Map) continue;
+
+                final report = Map<String, dynamic>.from(item);
+                final category =
+                (_value(report, ['Category']) ?? 'General').toString();
+
+                categories[category] = (categories[category] ?? 0) + 1;
+              }
+
+              return RefreshIndicator(
+                onRefresh: () async {
+                  setState(() {
+                    _reportsFuture = ApiService.getOfficerReports();
+                  });
+                  await _reportsFuture;
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t('Complaint Performance'),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: textColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        t('Overview of complaints in your ward'),
+                        style: TextStyle(color: mutedColor, fontSize: 13),
+                      ),
+                      const SizedBox(height: 22),
+
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [green, Color(0xFF102E25)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t('Total Complaints'),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              total.toString(),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 25),
+
+                      Text(
+                        t('Complaint Status Breakdown'),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: textColor,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      _progressItem(
+                        context,
+                        t('Pending'),
+                        pending,
+                        total,
+                        const Color(0xFFFFA726),
+                      ),
+                      _progressItem(
+                        context,
+                        t('In Progress'),
+                        inProgress,
+                        total,
+                        const Color(0xFF3985D6),
+                      ),
+                      _progressItem(
+                        context,
+                        t('Resolved'),
+                        resolved,
+                        total,
+                        green,
+                      ),
+
+                      const SizedBox(height: 25),
+
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surface,
+                          borderRadius: BorderRadius.circular(17),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.15 : 0.04,
+                              ),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              color: green,
+                              size: 38,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t('Resolution Rate'),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    t('of complaints resolved'),
+                                    style: TextStyle(
+                                      color: mutedColor,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${resolutionRate.toStringAsFixed(1)}%',
+                              style: const TextStyle(
+                                color: green,
+                                fontSize: 23,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 25),
+
+                      Text(
+                        t('Category Overview'),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: textColor,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (categories.isEmpty)
+                        Text(
+                          t('No complaint data available.'),
+                          style: TextStyle(color: mutedColor),
+                        )
+                      else
+                        ...categories.entries.map((entry) {
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(15),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surface,
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.category_outlined,
+                                  color: green,
+                                  size: 23,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  entry.value.toString(),
+                                  style: const TextStyle(
+                                    color: green,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

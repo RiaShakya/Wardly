@@ -21,6 +21,10 @@ class ReportModel {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  final String? assignedWorkerId;
+  final String? assignedWorkerName;
+  final String? assignedWorkerEmail;
+
   ReportModel({
     required this.id,
     required this.citizenId,
@@ -37,6 +41,9 @@ class ReportModel {
     this.officerRemarks = '',
     this.createdAt,
     this.updatedAt,
+    this.assignedWorkerId,
+    this.assignedWorkerName,
+    this.assignedWorkerEmail,
   });
 
   factory ReportModel.fromMap(Map<String, dynamic> data) {
@@ -95,6 +102,15 @@ class ReportModel {
       createdAt: parseDate(data['CreatedAt'] ?? data['createdAt']),
 
       updatedAt: parseDate(data['UpdatedAt'] ?? data['updatedAt']),
+
+      assignedWorkerId:
+      (data['AssignedWorkerID'] ?? data['assignedWorkerId'])?.toString(),
+
+      assignedWorkerName:
+      (data['AssignedWorkerName'] ?? data['assignedWorkerName'])?.toString(),
+
+      assignedWorkerEmail:
+      (data['AssignedWorkerEmail'] ?? data['assignedWorkerEmail'])?.toString(),
     );
   }
 }

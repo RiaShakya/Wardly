@@ -58,6 +58,7 @@ String detailText(String english) {
     'Report and worker updated successfully':
     'रिपोर्ट र कामदार सफलतापूर्वक अपडेट भए',
     'Report is already closed': 'रिपोर्ट पहिले नै बन्द गरिएको छ',
+    'Currently Assigned Worker': 'हाल नियुक्त गरिएको कामदार',
   };
 
   return translations[english] ?? english;
@@ -92,7 +93,9 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
   bool remarksLoaded = false;
 
   List<dynamic> availableWorkers = [];
+
   String? selectedWorkerId;
+  String? originalWorkerId;
 
   bool isLoadingWorkers = false;
   String? workerLoadError;
@@ -106,6 +109,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
   @override
   void initState() {
     super.initState();
+
     reportFuture = loadReport();
     loadAvailableWorkers();
   }
@@ -122,7 +126,11 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
       originalStatus = currentStatus;
       originalRemarks = report.officerRemarks;
 
+      originalWorkerId = report.assignedWorkerId;
+      selectedWorkerId = report.assignedWorkerId;
+
       remarksController.text = originalRemarks;
+
       remarksLoaded = true;
     }
 
@@ -199,15 +207,6 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
 
       setState(() {
         availableWorkers = workers;
-
-        if (selectedWorkerId != null &&
-            !workers.any((worker) {
-              final map = Map<String, dynamic>.from(worker);
-              return _workerId(map) == selectedWorkerId;
-            })) {
-          selectedWorkerId = null;
-        }
-
         isLoadingWorkers = false;
       });
     } catch (error) {
@@ -224,36 +223,16 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
   Future<void> saveChanges() async {
     if (isSaving) return;
 
-    final reportId = int.tryParse(widget.reportId);
-
-    if (selectedWorkerId != null && reportId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Invalid report ID.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
     setState(() {
       isSaving = true;
     });
 
     try {
-      // First assign the selected worker, if one was selected.
-      if (selectedWorkerId != null) {
-        await ApiService.assignReportToWorker(
-          reportId: reportId!,
-          workerId: selectedWorkerId!,
-        );
-      }
-
-      // Then save the officer's report status and remarks.
       await reportService.updateReportStatus(
         widget.reportId,
         currentStatus,
         officerRemarks: remarksController.text.trim(),
+        workerId: selectedWorkerId,
       );
 
       if (!mounted) return;
@@ -296,7 +275,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
     setState(() {
       currentStatus = originalStatus;
       remarksController.text = originalRemarks;
-      selectedWorkerId = null;
+      selectedWorkerId = originalWorkerId;
     });
   }
 
@@ -407,6 +386,8 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
     required Color borderColor,
     required bool isDark,
     required bool reportClosed,
+    required String? assignedWorkerName,
+    required String? assignedWorkerEmail,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,7 +397,54 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
           icon: Icons.engineering_outlined,
           textColor: textColor,
         ),
+
         const SizedBox(height: 12),
+
+        if (assignedWorkerName != null &&
+            assignedWorkerName.trim().isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? detailGreen.withValues(alpha: 0.12)
+                  : const Color(0xFFE2F3E9),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Currently Assigned Worker',
+                  style: TextStyle(
+                    color: detailGreen,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  assignedWorkerName,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (assignedWorkerEmail != null &&
+                    assignedWorkerEmail.trim().isNotEmpty)
+                  Text(
+                    assignedWorkerEmail,
+                    style: TextStyle(
+                      color: mutedColor,
+                      fontSize: 11,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(17),
@@ -478,9 +506,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
               ),
               TextButton.icon(
                 onPressed: loadAvailableWorkers,
-                icon: const Icon(
-                  Icons.refresh_rounded,
-                ),
+                icon: const Icon(Icons.refresh_rounded),
                 label: Text(
                   detailText('Reload Workers'),
                 ),
@@ -526,6 +552,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                 value: availableWorkers.any((worker) {
                   final map =
                   Map<String, dynamic>.from(worker);
+
                   return _workerId(map) ==
                       selectedWorkerId;
                 })
@@ -682,6 +709,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                     ],
                   ),
                 ),
+
                 Expanded(
                   child: FutureBuilder<ReportModel>(
                     future: reportFuture,
@@ -744,6 +772,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                       }
 
                       final report = snapshot.data!;
+
                       final reportClosed =
                           report.status == 'Resolved' ||
                               report.status == 'Rejected';
@@ -856,6 +885,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               textColor: textColor,
                             ),
                             const SizedBox(height: 12),
+
                             InfoCard(
                               cardColor: cardColor,
                               borderColor: borderColor,
@@ -879,6 +909,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               textColor: textColor,
                             ),
                             const SizedBox(height: 12),
+
                             buildPhoto(
                               report,
                               mutedColor,
@@ -895,6 +926,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               textColor: textColor,
                             ),
                             const SizedBox(height: 12),
+
                             InfoCard(
                               cardColor: cardColor,
                               borderColor: borderColor,
@@ -929,6 +961,10 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               borderColor: borderColor,
                               isDark: isDark,
                               reportClosed: reportClosed,
+                              assignedWorkerName:
+                              report.assignedWorkerName,
+                              assignedWorkerEmail:
+                              report.assignedWorkerEmail,
                             ),
 
                             const SizedBox(height: 23),
@@ -945,7 +981,8 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               padding: const EdgeInsets.all(17),
                               decoration: BoxDecoration(
                                 color: cardColor,
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius:
+                                BorderRadius.circular(18),
                                 border: Border.all(color: borderColor),
                               ),
                               child: Column(
@@ -1002,7 +1039,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                                             ),
                                           );
                                         }).toList(),
-                                        onChanged: isSaving
+                                        onChanged: isSaving || reportClosed
                                             ? null
                                             : (value) {
                                           if (value != null) {
@@ -1037,7 +1074,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               child: TextField(
                                 controller: remarksController,
                                 maxLines: 4,
-                                enabled: !isSaving,
+                                enabled: !isSaving && !reportClosed,
                                 style: TextStyle(color: textColor),
                                 decoration: InputDecoration(
                                   hintText: detailText(
@@ -1057,7 +1094,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                             Align(
                               alignment: Alignment.centerRight,
                               child: TextButton.icon(
-                                onPressed: isSaving
+                                onPressed: isSaving || reportClosed
                                     ? null
                                     : resetChanges,
                                 icon: const Icon(
@@ -1076,7 +1113,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               width: double.infinity,
                               height: 54,
                               child: ElevatedButton(
-                                onPressed: isSaving
+                                onPressed: isSaving || reportClosed
                                     ? null
                                     : saveChanges,
                                 style: ElevatedButton.styleFrom(
