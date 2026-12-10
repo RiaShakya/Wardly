@@ -1013,8 +1013,6 @@ class ApiService {
     );
   }
 
-
-
 // GET PUBLISHED NOTICES FOR THE LOGGED-IN CITIZEN
   static Future<List<dynamic>> getCitizenNotices() async {
     final headers = await _headers();
@@ -1344,6 +1342,169 @@ class ApiService {
     if (response.statusCode != 200 || data['success'] != true) {
       throw Exception(data['message'] ?? 'Unable to delete notice.');
     }
+  }
+
+
+  // ==================================================
+  // OFFICER: PROJECT MANAGEMENT
+  // ==================================================
+
+  // Get projects belonging only to the logged-in
+  // officer's approved municipality and ward.
+  static Future<List<dynamic>> getOfficerProjects() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/projects/officer'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<dynamic>.from(data['projects'] ?? []);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve ward projects.',
+    );
+  }
+
+  // Create a project in the officer's assigned ward.
+  static Future<Map<String, dynamic>> createOfficerProject({
+    required String name,
+    required String category,
+    required String location,
+    String? description,
+    String? budget,
+    required int progress,
+    required String status,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? imageURL,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/projects/officer'),
+      headers: headers,
+      body: jsonEncode({
+        'name': name.trim(),
+        'category': category.trim(),
+        'location': location.trim(),
+        'description': description,
+        'budget': budget == null || budget.trim().isEmpty
+            ? null
+            : double.tryParse(budget.trim()),
+        'progress': progress,
+        'status': status,
+        'startDate': startDate?.toIso8601String(),
+        'endDate': endDate?.toIso8601String(),
+        'imageURL': imageURL,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['project']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to create project.',
+    );
+  }
+
+  // Update a project belonging to the officer's ward.
+  static Future<Map<String, dynamic>> updateOfficerProject({
+    required int projectId,
+    required String name,
+    required String category,
+    required String location,
+    String? description,
+    String? budget,
+    required int progress,
+    required String status,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? imageURL,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/projects/officer/$projectId'),
+      headers: headers,
+      body: jsonEncode({
+        'name': name.trim(),
+        'category': category.trim(),
+        'location': location.trim(),
+        'description': description,
+        'budget': budget == null || budget.trim().isEmpty
+            ? null
+            : double.tryParse(budget.trim()),
+        'progress': progress,
+        'status': status,
+        'startDate': startDate?.toIso8601String(),
+        'endDate': endDate?.toIso8601String(),
+        'imageURL': imageURL,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['project']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update project.',
+    );
+  }
+
+  // Delete a project belonging to the officer's ward.
+  static Future<void> deleteOfficerProject(int projectId) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/projects/officer/$projectId'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to delete project.',
+    );
+  }
+
+  // ==================================================
+  // PROJECT CATEGORIES: ADMIN AND APPROVED OFFICER
+  // ==================================================
+
+  static Future<List<Map<String, dynamic>>>
+  getProjectCategories() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/categories'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<Map<String, dynamic>>.from(
+        data['categories'] ?? [],
+      );
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to load project categories.',
+    );
   }
 
 

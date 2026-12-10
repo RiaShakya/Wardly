@@ -30,12 +30,16 @@ async function getApprovedAdmin(req) {
 }
 
 // GET all categories
+// Approved Admins and Officers can view categories.
 router.get('/', verifyToken, async (req, res) => {
   try {
-    if (!(await getApprovedAdmin(req))) {
+    const isAdmin = await getApprovedAdmin(req);
+    const isOfficer = !isAdmin && await getApprovedOfficer(req);
+
+    if (!isAdmin && !isOfficer) {
       return res.status(403).json({
         success: false,
-        message: 'Admin access required.',
+        message: 'Approved Admin or Officer access required.',
       });
     }
 
@@ -58,6 +62,27 @@ router.get('/', verifyToken, async (req, res) => {
     });
   }
 });
+
+async function getApprovedOfficer(req) {
+  const uid =
+    req.user?.uid ||
+    req.user?.user_id ||
+    req.user?.sub;
+
+  if (!uid) return false;
+
+  await connectDB();
+
+  const result = await sql.query`
+    SELECT FirebaseUID
+    FROM dbo.Users
+    WHERE FirebaseUID = ${uid}
+      AND LOWER(Role) = 'officer'
+      AND Approved = 1
+  `;
+
+  return result.recordset.length > 0;
+}
 
 // CREATE category
 router.post('/', verifyToken, async (req, res) => {

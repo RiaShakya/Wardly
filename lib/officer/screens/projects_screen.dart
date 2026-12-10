@@ -1,7 +1,6 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 import '../services/app_settings.dart';
 
 const Color emerald = Color(0xFF087F5B);
@@ -34,6 +33,7 @@ String projectText(String english) {
     'Building a better community': 'राम्रो समुदाय निर्माण',
     'Total': 'जम्मा',
     'Ongoing': 'सञ्चालनमा',
+    'In Progress': 'सञ्चालनमा',
     'Completed': 'सम्पन्न',
     'Planned': 'योजनाबद्ध',
     'All Projects': 'सबै परियोजनाहरू',
@@ -57,7 +57,6 @@ String projectText(String english) {
     'No categories available. Please contact the Admin.':
     'कुनै श्रेणी उपलब्ध छैन। कृपया प्रशासकलाई सम्पर्क गर्नुहोस्।',
     'Unable to load categories.': 'श्रेणीहरू लोड गर्न सकिएन।',
-    'e.g. Road, Water, Sanitation': 'जस्तै: सडक, खानेपानी, सरसफाइ',
     'Project Location': 'परियोजनाको स्थान',
     'Enter project location': 'परियोजनाको स्थान लेख्नुहोस्',
     'Project Description': 'परियोजनाको विवरण',
@@ -96,6 +95,34 @@ String projectText(String english) {
   return translations[english] ?? english;
 }
 
+// Convert SQL Server's PascalCase response into the keys
+// used by the existing project UI.
+Map<String, dynamic> normalizeProject(dynamic item) {
+  final p = Map<String, dynamic>.from(item as Map);
+
+  return {
+    'id': p['ProjectID'] ?? p['projectId'] ?? p['id'],
+    'name': p['Name'] ?? p['name'],
+    'description': p['Description'] ?? p['description'],
+    'category': p['Category'] ?? p['category'],
+    'location': p['Location'] ?? p['location'],
+    'municipality': p['Municipality'] ?? p['municipality'],
+    'wardNumber': p['WardNumber'] ?? p['wardNumber'],
+    'budget': p['Budget'] ?? p['budget'],
+    'progress': p['Progress'] ?? p['progress'],
+    'status': p['Status'] ?? p['status'],
+    'startDate': p['StartDate'] ?? p['startDate'],
+    'endDate': p['EndDate'] ?? p['endDate'],
+    'imageURL': p['ImageURL'] ?? p['imageURL'],
+  };
+}
+
+String normalizedStatus(dynamic value) {
+  final status = value?.toString() ?? 'Planned';
+  if (status.toLowerCase() == 'ongoing') return 'In Progress';
+  return status;
+}
+
 class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({super.key});
 
@@ -104,8 +131,7 @@ class ProjectsScreen extends StatefulWidget {
 }
 
 class _ProjectsScreenState extends State<ProjectsScreen> {
-  Stream<QuerySnapshot<Map<String, dynamic>>>? projectsStream;
-
+  List<Map<String, dynamic>> projects = [];
   bool loading = true;
   String? errorMessage;
 
@@ -116,66 +142,51 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   Future<void> loadProjects() async {
+    if (mounted) {
+      setState(() {
+        loading = true;
+        errorMessage = null;
+      });
+    }
+
     try {
-      final user = FirebaseAuth.instance.currentUser;
+      final result = await ApiService.getOfficerProjects();
+      final loaded = result.map(normalizeProject).toList();
 
-      if (user == null) {
-        throw Exception('Please log in again.');
-      }
+      if (!mounted) return;
 
-      final officer = await FirebaseFirestore.instance
-          .collection('officers')
-          .doc(user.uid)
-          .get();
-
-      final data = officer.data();
-
-      if (!officer.exists || data?['approved'] != true) {
-        throw Exception('Approved officer profile not found.');
-      }
-
-      final municipality = data?['municipality'];
-      final wardNumber = data?['wardNumber'];
-
-      if (municipality == null || wardNumber == null) {
-        throw Exception('Your ward information is incomplete.');
-      }
-
-      projectsStream = FirebaseFirestore.instance
-          .collection('projects')
-          .where('municipality', isEqualTo: municipality)
-          .where('wardNumber', isEqualTo: wardNumber)
-          .snapshots();
-
-      if (mounted) {
-        setState(() => loading = false);
-      }
+      setState(() {
+        projects = loaded;
+        loading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          errorMessage = e.toString();
-        });
-      }
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
   Future<void> openProjectForm({
-    String? documentId,
+    int? projectId,
     Map<String, dynamic>? project,
   }) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ProjectFormScreen(
-          documentId: documentId,
+          projectId: projectId,
           project: project,
         ),
       ),
     );
+
+    if (mounted) loadProjects();
   }
 
-  Future<void> deleteProject(String id) async {
+  Future<void> deleteProject(int id) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -189,9 +200,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             child: Text(projectText('Cancel')),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-            ),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: Text(projectText('Delete')),
           ),
@@ -202,10 +211,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     if (confirm != true) return;
 
     try {
-      await FirebaseFirestore.instance
-          .collection('projects')
-          .doc(id)
-          .delete();
+      await ApiService.deleteOfficerProject(id);
 
       if (!mounted) return;
 
@@ -214,6 +220,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           content: Text(projectText('Project deleted successfully.')),
         ),
       );
+
+      await loadProjects();
     } catch (e) {
       if (!mounted) return;
 
@@ -236,17 +244,30 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         final colors = theme.colorScheme;
         final isDark = theme.brightness == Brightness.dark;
 
+        final ongoing = projects.where((p) {
+          final status = normalizedStatus(p['status']);
+          return status == 'In Progress';
+        }).length;
+
+        final completed =
+            projects.where((p) => p['status'] == 'Completed').length;
+
         return Scaffold(
           backgroundColor: isDark ? colors.surface : pageColor,
           appBar: AppBar(
             backgroundColor: isDark ? colors.surface : emerald,
-            foregroundColor:
-            isDark ? colors.onSurface : Colors.white,
+            foregroundColor: isDark ? colors.onSurface : Colors.white,
             elevation: 0,
             title: Text(
               projectText('Development Projects'),
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
+            actions: [
+              IconButton(
+                onPressed: loading ? null : loadProjects,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
           floatingActionButton: FloatingActionButton.extended(
             backgroundColor: emerald,
@@ -263,160 +284,134 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               ? Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                errorMessage!
-                    .replaceFirst('Exception: ', '')
-                    .split(':')
-                    .first
-                    .trim(),
-                style: TextStyle(color: colors.onSurface),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    color: Colors.red,
+                    size: 40,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.onSurface),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: loadProjects,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
               ),
             ),
           )
-              : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: projectsStream,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(
-                  child: Text(
-                    projectText('Unable to load projects.'),
-                    style: TextStyle(color: colors.onSurface),
+              : RefreshIndicator(
+            color: emerald,
+            onRefresh: loadProjects,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 100),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [emerald, darkGreen],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(22),
                   ),
-                );
-              }
-
-              if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(
-                    color: emerald,
-                  ),
-                );
-              }
-
-              final projects = snapshot.data!.docs.map((doc) {
-                return {
-                  ...doc.data(),
-                  'id': doc.id,
-                };
-              }).toList();
-
-              final ongoing = projects
-                  .where((p) => p['status'] == 'Ongoing')
-                  .length;
-
-              final completed = projects
-                  .where((p) => p['status'] == 'Completed')
-                  .length;
-
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  18, 20, 18, 100,
-                ),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [emerald, darkGreen],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.apartment_rounded,
+                        color: Colors.white70,
+                        size: 32,
                       ),
-                      borderRadius: BorderRadius.circular(22),
+                      const SizedBox(height: 14),
+                      Text(
+                        projectText('Ward Development'),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        projectText('Building a better community'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          _summary('Total', projects.length),
+                          const SizedBox(width: 25),
+                          _summary('Ongoing', ongoing),
+                          const SizedBox(width: 25),
+                          _summary('Completed', completed),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 25),
+                Text(
+                  projectText('All Projects'),
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (projects.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(30),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(20),
                     ),
                     child: Column(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
                       children: [
                         const Icon(
-                          Icons.apartment_rounded,
-                          color: Colors.white70,
-                          size: 32,
+                          Icons.business_center_outlined,
+                          size: 50,
+                          color: emerald,
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
                         Text(
-                          projectText('Ward Development'),
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
+                          projectText('No projects yet'),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: colors.onSurface,
                           ),
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 6),
                         Text(
                           projectText(
-                            'Building a better community',
+                            'Tap Add Project to create your first project.',
                           ),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.bold,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            _summary('Total', projects.length),
-                            const SizedBox(width: 25),
-                            _summary('Ongoing', ongoing),
-                            const SizedBox(width: 25),
-                            _summary('Completed', completed),
-                          ],
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 25),
-                  Text(
-                    projectText('All Projects'),
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
-                      color: colors.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (projects.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(30),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Column(
-                        children: [
-                          const Icon(
-                            Icons.business_center_outlined,
-                            size: 50,
-                            color: emerald,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            projectText('No projects yet'),
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            projectText(
-                              'Tap Add Project to create your first project.',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    ...projects.map(
-                          (project) => _projectCard(project),
-                    ),
-                ],
-              );
-            },
+                  )
+                else
+                  ...projects.map(_projectCard),
+              ],
+            ),
           ),
         );
       },
@@ -437,10 +432,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         ),
         Text(
           projectText(label),
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-          ),
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
         ),
       ],
     );
@@ -450,7 +442,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final progress = (project['progress'] as num?)?.toDouble() ?? 0;
-    final status = project['status']?.toString() ?? 'Planned';
+    final status = normalizedStatus(project['status']);
+    final id = int.tryParse(project['id'].toString());
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -458,7 +451,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.4),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -479,13 +474,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               ),
               PopupMenuButton<String>(
                 onSelected: (value) {
+                  if (id == null) return;
+
                   if (value == 'edit') {
-                    openProjectForm(
-                      documentId: project['id'],
-                      project: project,
-                    );
+                    openProjectForm(projectId: id, project: project);
                   } else if (value == 'delete') {
-                    deleteProject(project['id']);
+                    deleteProject(id);
                   }
                 },
                 itemBuilder: (context) => [
@@ -539,9 +533,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               Text(
                 projectText(status),
                 style: TextStyle(
-                  color: status == 'Completed'
-                      ? emerald
-                      : colors.onSurface,
+                  color: status == 'Completed' ? emerald : colors.onSurface,
                   fontWeight: FontWeight.w600,
                   fontSize: 12,
                 ),
@@ -600,12 +592,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 }
 
 class ProjectFormScreen extends StatefulWidget {
-  final String? documentId;
+  final int? projectId;
   final Map<String, dynamic>? project;
 
   const ProjectFormScreen({
     super.key,
-    this.documentId,
+    this.projectId,
     this.project,
   });
 
@@ -622,26 +614,22 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
   final descriptionController = TextEditingController();
   final budgetController = TextEditingController();
 
-  String? selectedCategory;
+  late Future<List<Map<String, dynamic>>> categoriesFuture;
 
+  String? selectedCategory;
   String status = 'Planned';
   double progress = 0;
   DateTime? startDate;
   DateTime? endDate;
   bool saving = false;
 
-  bool get editing => widget.documentId != null;
-
-  Stream<QuerySnapshot<Map<String, dynamic>>> get categoriesStream {
-    return FirebaseFirestore.instance
-        .collection('project_categories')
-        .orderBy('name')
-        .snapshots();
-  }
+  bool get editing => widget.projectId != null;
 
   @override
   void initState() {
     super.initState();
+
+    categoriesFuture = ApiService.getProjectCategories();
 
     final p = widget.project;
 
@@ -655,7 +643,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
       descriptionController.text = p['description']?.toString() ?? '';
       budgetController.text = (p['budget'] ?? '').toString();
 
-      status = p['status']?.toString() ?? 'Planned';
+      status = normalizedStatus(p['status']);
       progress = (p['progress'] as num?)?.toDouble() ?? 0;
 
       startDate = _readDate(p['startDate']);
@@ -664,9 +652,9 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
   }
 
   DateTime? _readDate(dynamic value) {
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
-    return null;
+    if (value == null) return null;
+    return DateTime.tryParse(value.toString());
   }
 
   @override
@@ -741,47 +729,43 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
     setState(() => saving = true);
 
     try {
-      final user = FirebaseAuth.instance.currentUser;
-
-      if (user == null) {
-        throw Exception('Please log in again.');
-      }
-
-      final officer = await FirebaseFirestore.instance
-          .collection('officers')
-          .doc(user.uid)
-          .get();
-
-      final officerData = officer.data();
-
-      if (!officer.exists || officerData?['approved'] != true) {
-        throw Exception('Approved officer profile not found.');
-      }
-
-      final projectData = <String, dynamic>{
+      final common = {
         'name': nameController.text.trim(),
         'category': categoryController.text.trim(),
         'location': locationController.text.trim(),
         'description': descriptionController.text.trim(),
-        'budget': double.parse(budgetController.text.trim()),
-        'progress': progress,
+        'budget': budgetController.text.trim(),
+        'progress': progress.round(),
         'status': status,
-        'startDate': Timestamp.fromDate(startDate!),
-        'endDate': Timestamp.fromDate(endDate!),
-        'municipality': officerData!['municipality'],
-        'wardNumber': officerData['wardNumber'],
-        'updatedAt': FieldValue.serverTimestamp(),
+        'startDate': startDate,
+        'endDate': endDate,
       };
 
-      final collection =
-      FirebaseFirestore.instance.collection('projects');
-
       if (editing) {
-        await collection.doc(widget.documentId).update(projectData);
+        await ApiService.updateOfficerProject(
+          projectId: widget.projectId!,
+          name: common['name'] as String,
+          category: common['category'] as String,
+          location: common['location'] as String,
+          description: common['description'] as String,
+          budget: common['budget'] as String,
+          progress: common['progress'] as int,
+          status: common['status'] as String,
+          startDate: common['startDate'] as DateTime?,
+          endDate: common['endDate'] as DateTime?,
+        );
       } else {
-        projectData['createdBy'] = user.uid;
-        projectData['createdAt'] = FieldValue.serverTimestamp();
-        await collection.add(projectData);
+        await ApiService.createOfficerProject(
+          name: common['name'] as String,
+          category: common['category'] as String,
+          location: common['location'] as String,
+          description: common['description'] as String,
+          budget: common['budget'] as String,
+          progress: common['progress'] as int,
+          status: common['status'] as String,
+          startDate: common['startDate'] as DateTime?,
+          endDate: common['endDate'] as DateTime?,
+        );
       }
 
       if (!mounted) return;
@@ -827,13 +811,10 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
           backgroundColor: isDark ? colors.surface : pageColor,
           appBar: AppBar(
             backgroundColor: isDark ? colors.surface : emerald,
-            foregroundColor:
-            isDark ? colors.onSurface : Colors.white,
+            foregroundColor: isDark ? colors.onSurface : Colors.white,
             elevation: 0,
             title: Text(
-              projectText(
-                editing ? 'Edit Project' : 'Create New Project',
-              ),
+              projectText(editing ? 'Edit Project' : 'Create New Project'),
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
@@ -889,10 +870,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                   'e.g. Community Road Improvement',
                   Icons.business_outlined,
                 ),
-
-                // Category dropdown populated from Admin categories.
                 _categoryDropdown(),
-
                 _field(
                   'Project Location',
                   locationController,
@@ -944,11 +922,13 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                 Wrap(
                   spacing: 9,
                   runSpacing: 9,
-                  children: ['Planned', 'Ongoing', 'Completed'].map((item) {
+                  children: ['Planned', 'In Progress', 'Completed'].map((item) {
                     final selected = status == item;
 
                     return ChoiceChip(
-                      label: Text(projectText(item)),
+                      label: Text(
+                        projectText(item == 'In Progress' ? 'Ongoing' : item),
+                      ),
                       selected: selected,
                       onSelected: (_) {
                         setState(() {
@@ -1025,7 +1005,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                             if (progress == 100) {
                               status = 'Completed';
                             } else if (progress > 0 && status == 'Planned') {
-                              status = 'Ongoing';
+                              status = 'In Progress';
                             }
                           });
                         },
@@ -1105,8 +1085,8 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: categoriesStream,
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: categoriesFuture,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Text(
@@ -1115,7 +1095,7 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                 );
               }
 
-              if (!snapshot.hasData) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
                 return Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -1142,28 +1122,29 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
                 );
               }
 
-              final categoryNames = snapshot.data!.docs
-                  .map((doc) => doc.data()['name']?.toString().trim() ?? '')
+              final categoryNames = (snapshot.data ?? [])
+                  .map((item) => item['Name']?.toString().trim() ??
+                  item['name']?.toString().trim() ??
+                  '')
                   .where((name) => name.isNotEmpty)
                   .toSet()
                   .toList()
-                ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+                ..sort(
+                      (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+                );
 
-              // Keep an old category visible when editing a project,
-              // even if that category has since been removed by Admin.
+              // Keep the previous category visible when editing,
+              // even if Admin has since removed it.
               if (selectedCategory != null &&
                   selectedCategory!.isNotEmpty &&
                   !categoryNames.contains(selectedCategory)) {
                 categoryNames.add(selectedCategory!);
               }
 
-              final validValue =
-              categoryNames.contains(selectedCategory)
-                  ? selectedCategory
-                  : null;
-
               return DropdownButtonFormField<String>(
-                value: validValue,
+                initialValue: categoryNames.contains(selectedCategory)
+                    ? selectedCategory
+                    : null,
                 isExpanded: true,
                 decoration: InputDecoration(
                   hintText: projectText('Select project category'),
@@ -1219,15 +1200,9 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
               );
             },
           ),
-          if (snapshotHasNoCategoriesMessage())
-            const SizedBox.shrink(),
         ],
       ),
     );
-  }
-
-  bool snapshotHasNoCategoriesMessage() {
-    return false;
   }
 
   Widget _sectionTitle(String title, IconData icon) {
