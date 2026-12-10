@@ -23,17 +23,19 @@ class CitizenHomeScreen extends StatefulWidget {
 }
 
 class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
-  static const Color green = Color(0xFF07834B);
-  static const Color darkGreen = Color(0xFF075B38);
+  static const Color green = Color(0xFF087F5B);
+  static const Color darkGreen = Color(0xFF064E3B);
+  static const Color background = Color(0xFFF7FAF8);
+  static const Color textPrimary = Color(0xFF202B26);
+  static const Color textSecondary = Color(0xFF718078);
+  static const Color borderColor = Color(0xFFE5ECE8);
 
   int selectedIndex = 0;
 
   void openScreen(Widget screen) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => screen,
-      ),
+      MaterialPageRoute(builder: (_) => screen),
     );
   }
 
@@ -53,7 +55,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: background,
       body: SafeArea(
         child: IndexedStack(
           index: selectedIndex,
@@ -75,7 +77,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
     final user = FirebaseAuth.instance.currentUser;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 25),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -87,7 +89,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                 width: 48,
                 decoration: BoxDecoration(
                   color: green,
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Icon(
                   Icons.location_city_rounded,
@@ -95,9 +97,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                   size: 27,
                 ),
               ),
-
               const SizedBox(width: 12),
-
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -108,50 +108,54 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                         color: darkGreen,
                         fontSize: 21,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
+                        letterSpacing: 1.3,
                       ),
                     ),
                     Text(
                       'CITIZEN PORTAL',
                       style: TextStyle(
-                        color: Colors.grey,
-                        fontSize: 9,
-                        letterSpacing: 1.3,
+                        color: textSecondary,
+                        fontSize: 10,
+                        letterSpacing: 1.2,
                       ),
                     ),
                   ],
                 ),
               ),
-
-              IconButton(
-                onPressed: () {
+              _headerButton(
+                icon: Icons.notifications_none_rounded,
+                onTap: () {
                   openScreen(const CitizenNotificationsScreen());
                 },
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: darkGreen,
-                  size: 27,
-                ),
               ),
-
+              const SizedBox(width: 8),
               InkWell(
                 onTap: () {
                   openScreen(const CitizenProfileScreen());
                 },
                 borderRadius: BorderRadius.circular(30),
-                child: const CircleAvatar(
-                  backgroundColor: Color(0xFFE0F1E7),
-                  child: Icon(
-                    Icons.person_rounded,
-                    color: green,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: green.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: const CircleAvatar(
+                    radius: 20,
+                    backgroundColor: Color(0xFFE0F1E7),
+                    child: Icon(
+                      Icons.person_rounded,
+                      color: green,
+                    ),
                   ),
                 ),
-
               ),
             ],
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 30),
 
           // GREETING
           StreamBuilder(
@@ -166,19 +170,29 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text(
+                    'Welcome back,',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
                   Text(
-                    'Hello, $name! 👋',
+                    '$name 👋',
                     style: const TextStyle(
                       fontSize: 25,
+                      color: textPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
+                  const SizedBox(height: 7),
+                  const Text(
                     'Stay connected with your ward and community.',
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.grey.shade600,
+                      color: textSecondary,
                     ),
                   ),
                 ],
@@ -186,7 +200,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
             },
           ),
 
-          const SizedBox(height: 23),
+          const SizedBox(height: 25),
 
           // WELCOME CARD
           Container(
@@ -198,12 +212,12 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(23),
+              borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: green.withValues(alpha: 0.22),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+                  color: green.withValues(alpha: 0.16),
+                  blurRadius: 15,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -217,7 +231,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                         'Your Ward, Your Voice!',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 20,
+                          fontSize: 19,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -227,25 +241,23 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                         style: TextStyle(
                           color: Colors.white70,
                           fontSize: 12,
-                          height: 1.5,
+                          height: 1.6,
                         ),
                       ),
                     ],
                   ),
                 ),
-
                 const SizedBox(width: 12),
-
                 const Icon(
                   Icons.record_voice_over_rounded,
                   color: Colors.white,
-                  size: 48,
+                  size: 45,
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 25),
+          const SizedBox(height: 28),
 
           // QUICK ACTIONS
           Row(
@@ -255,6 +267,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                 'Quick Actions',
                 style: TextStyle(
                   fontSize: 19,
+                  color: textPrimary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -268,7 +281,7 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                   'View all',
                   style: TextStyle(
                     color: green,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -281,44 +294,41 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
             crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 1.15,
+            crossAxisSpacing: 13,
+            mainAxisSpacing: 13,
+            childAspectRatio: 1.12,
             children: [
               _buildFeatureCard(
                 title: 'Report an Issue',
                 subtitle: 'Submit local problems',
                 icon: Icons.report_problem_outlined,
-                color: Colors.orange,
+                color: const Color(0xFFE58A32),
                 onTap: () {
                   openScreen(const ReportScreen());
                 },
               ),
-
               _buildFeatureCard(
                 title: 'My Reports',
                 subtitle: 'Track your reports',
                 icon: Icons.assignment_outlined,
-                color: Colors.blue,
+                color: const Color(0xFF3984C6),
                 onTap: () {
                   setState(() {
                     selectedIndex = 1;
                   });
                 },
               ),
-
               _buildFeatureCard(
                 title: 'Ward Notices',
                 subtitle: 'Latest announcements',
                 icon: Icons.campaign_outlined,
-                color: Colors.indigo,
+                color: const Color(0xFF6875C5),
                 onTap: () {
                   setState(() {
                     selectedIndex = 2;
                   });
                 },
               ),
-
               _buildFeatureCard(
                 title: 'Ward Services',
                 subtitle: 'Municipal services',
@@ -328,12 +338,11 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
                   openScreen(const WardServicesScreen());
                 },
               ),
-
               _buildFeatureCard(
                 title: 'Community',
                 subtitle: 'Explore your community',
                 icon: Icons.groups_outlined,
-                color: Colors.purple,
+                color: const Color(0xFF9565B5),
                 onTap: () {
                   openScreen(const CommunityScreen());
                 },
@@ -341,18 +350,28 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
             ],
           ),
 
-          const SizedBox(height: 25),
+          const SizedBox(height: 28),
 
           // FOOTER
           Center(
-            child: Text(
-              'WARDLY • SMART WARD MANAGEMENT',
-              style: TextStyle(
-                color: Colors.grey.shade500,
-                fontSize: 10,
-                letterSpacing: 1.1,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              children: [
+                Container(
+                  height: 1,
+                  width: 55,
+                  color: borderColor,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'WARDLY • SMART WARD MANAGEMENT',
+                  style: TextStyle(
+                    color: textSecondary,
+                    fontSize: 10,
+                    letterSpacing: 1.1,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -360,6 +379,32 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
     );
   }
 
+  // HEADER BUTTON
+  Widget _headerButton({
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        height: 42,
+        width: 42,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Icon(
+          icon,
+          color: darkGreen,
+          size: 23,
+        ),
+      ),
+    );
+  }
+
+  // QUICK ACTION CARD
   Widget _buildFeatureCard({
     required String title,
     required String subtitle,
@@ -367,60 +412,54 @@ class _CitizenHomeScreenState extends State<CitizenHomeScreen> {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              height: 45,
-              width: 45,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(13),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(17),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(17),
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                height: 44,
+                width: 44,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  icon,
+                  color: color,
+                  size: 23,
+                ),
               ),
-              child: Icon(
-                icon,
-                color: color,
-                size: 24,
+              const SizedBox(height: 13),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: textPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+              const SizedBox(height: 5),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: textSecondary,
+                ),
               ),
-            ),
-
-            const SizedBox(height: 5),
-
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.grey.shade600,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

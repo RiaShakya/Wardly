@@ -268,7 +268,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
             const SizedBox(height: 8),
-
             DropdownButtonFormField<String>(
               value: selectedMunicipality,
               isExpanded: true,
@@ -327,9 +326,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 return null;
               },
             ),
-
             const SizedBox(height: 18),
-
             const Text(
               'Ward Number',
               style: TextStyle(
@@ -339,7 +336,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
             const SizedBox(height: 8),
-
             DropdownButtonFormField<String>(
               key: ValueKey(selectedMunicipality),
               value: selectedWard,
@@ -401,9 +397,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 return null;
               },
             ),
-
             const SizedBox(height: 8),
-
             if (selectedOption != null)
               Text(
                 '${availableWards.length} wards available',
@@ -436,6 +430,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // BACK BUTTON
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                        },
+                        icon: const Icon(
+                          Icons.arrow_back,
+                          color: primaryGreen,
+                        ),
+                        label: const Text(
+                          'Back',
+                          style: TextStyle(
+                            color: primaryGreen,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: primaryGreen,
+                        ),
+                      ),
+                    ),
+
                     // Wardly branding
                     Center(
                       child: Column(
@@ -608,7 +627,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                           const SizedBox(height: 18),
 
-                          // Firestore location dropdowns
+                          // Municipality and Ward dropdowns
                           buildLocationFields(),
 
                           const SizedBox(height: 18),
