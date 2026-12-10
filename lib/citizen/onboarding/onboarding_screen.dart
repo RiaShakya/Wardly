@@ -55,7 +55,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => const CitizenLoginScreen(),
+        builder: (_) => const LoginScreen(),
       ),
     );
   }

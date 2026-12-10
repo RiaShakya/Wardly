@@ -6,7 +6,7 @@ import '../../shared/services/api_service.dart';
 
 import 'assigned_tasks_screen.dart';
 import 'notifications_screen.dart';
-import 'profile_screen.dart';
+import 'more_screen.dart';
 import '../widgets/bottom_nav.dart';
 
 class WorkerHomeScreen extends StatefulWidget {
@@ -52,6 +52,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
     await future;
   }
 
+
   void _openPage(BuildContext context, int index) {
     Widget? page;
 
@@ -59,11 +60,13 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
       case 1:
         page = const WorkerAssignedTasksScreen();
         break;
+
       case 2:
         page = const WorkerNotificationsScreen();
         break;
+
       case 3:
-        page = const WorkerProfileScreen();
+        page = const WorkerMoreScreen();
         break;
     }
 
@@ -76,6 +79,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
       );
     }
   }
+
 
   @override
   Widget build(BuildContext context) {

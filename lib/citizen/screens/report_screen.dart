@@ -10,10 +10,11 @@ import '../../shared/services/report_service.dart';
 import '../../shared/services/cloudinary_service.dart';
 import '../../shared/services/location_service.dart';
 
-const Color reportFormGreen = Color(0xFF07845B);
-const Color reportFormDark = Color(0xFF19352A);
-const Color reportFormCream = Color(0xFFF7F8F3);
-const Color reportFormMuted = Color(0xFF89968E);
+const Color reportFormGreen = Color(0xFF087F5B);
+const Color reportFormDark = Color(0xFF064E3B);
+const Color reportFormCream = Color(0xFFF7FAF8);
+const Color reportFormMuted = Color(0xFF718078);
+const Color reportFormBorder = Color(0xFFE5ECE8);
 
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -207,6 +208,7 @@ class _ReportScreenState extends State<ReportScreen> {
       backgroundColor: reportFormCream,
       appBar: AppBar(
         backgroundColor: reportFormCream,
+        foregroundColor: reportFormDark,
         elevation: 0,
         title: const Text(
           'New Report',
@@ -527,11 +529,20 @@ class _ReportScreenState extends State<ReportScreen> {
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [
-            Color(0xFF087B55),
-            Color(0xFF16A575),
+            reportFormGreen,
+            reportFormDark,
           ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: reportFormGreen.withValues(alpha: 0.13),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -663,7 +674,7 @@ class _ReportScreenState extends State<ReportScreen> {
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
         borderSide: const BorderSide(
-          color: Color(0xFFE8ECE8),
+          color: reportFormBorder,
         ),
       ),
       focusedBorder: OutlineInputBorder(
@@ -696,7 +707,7 @@ class _ReportScreenState extends State<ReportScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
         border: Border.all(
-          color: const Color(0xFFE8ECE8),
+          color: reportFormBorder,
         ),
       ),
       child: Column(

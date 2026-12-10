@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class WorkerBottomNav extends StatelessWidget {
@@ -39,9 +40,9 @@ class WorkerBottomNav extends StatelessWidget {
           label: 'Notifications',
         ),
         BottomNavigationBarItem(
-          icon: Icon(Icons.person_outline),
-          activeIcon: Icon(Icons.person),
-          label: 'Profile',
+          icon: Icon(Icons.menu),
+          activeIcon: Icon(Icons.menu_open),
+          label: 'More',
         ),
       ],
     );
