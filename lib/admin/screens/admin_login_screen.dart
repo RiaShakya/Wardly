@@ -19,13 +19,22 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
 
+  // WARDLY Design System
   static const Color emerald = Color(0xFF087F68);
   static const Color deepGreen = Color(0xFF073D35);
   static const Color mint = Color(0xFFE5F5EF);
+  static const Color surface = Color(0xFFF5F8F6);
+  static const Color textDark = Color(0xFF173D35);
+  static const Color textMuted = Color(0xFF7B8983);
+
+  // --------------------------------------------------
+  // AUTHENTICATION
+  // --------------------------------------------------
 
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
 
+    FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     try {
@@ -46,6 +55,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
       if (!isAdmin) {
         await FirebaseAuth.instance.signOut();
+
         throw Exception(
           'Access denied. This account is not an Admin.',
         );
@@ -81,8 +91,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFFB83D49),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
         ),
+        margin: const EdgeInsets.all(16),
       ),
     );
   }
@@ -94,15 +105,21 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     super.dispose();
   }
 
+  // --------------------------------------------------
+  // MAIN RESPONSIVE LAYOUT
+  // --------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: deepGreen,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 850;
 
           return Stack(
             children: [
+              // Background gradient
               Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
@@ -117,26 +134,40 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                 ),
               ),
 
+              // Decorative circles
               Positioned(
-                top: -120,
-                right: -80,
-                child: _circle(330, Colors.white.withValues(alpha: 0.045)),
+                top: -130,
+                right: -100,
+                child: _circle(
+                  360,
+                  Colors.white.withValues(alpha: 0.045),
+                ),
               ),
               Positioned(
-                bottom: -160,
-                left: -100,
-                child: _circle(390, Colors.white.withValues(alpha: 0.045)),
+                bottom: -170,
+                left: -120,
+                child: _circle(
+                  420,
+                  Colors.white.withValues(alpha: 0.045),
+                ),
               ),
               Positioned(
-                top: 170,
-                left: isWide ? 80 : -90,
-                child: _circle(150, Colors.white.withValues(alpha: 0.035)),
+                top: 180,
+                left: isWide ? 80 : -100,
+                child: _circle(
+                  160,
+                  Colors.white.withValues(alpha: 0.035),
+                ),
               ),
 
+              // Responsive content
               SafeArea(
                 child: Center(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 30,
+                    ),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
                         maxWidth: 1100,
@@ -166,14 +197,19 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // DESKTOP LAYOUT
+  // --------------------------------------------------
+
   Widget _desktopLayout() {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           flex: 11,
           child: _brandingPanel(),
         ),
-        const SizedBox(width: 55),
+        const SizedBox(width: 65),
         Expanded(
           flex: 9,
           child: _loginCard(),
@@ -182,24 +218,39 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // MOBILE LAYOUT
+  // --------------------------------------------------
+
   Widget _mobileLayout() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _mobileBranding(),
-        const SizedBox(height: 35),
-        _loginCard(),
-        const SizedBox(height: 25),
-        _footer(),
-      ],
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _mobileBranding(),
+            const SizedBox(height: 32),
+            _loginCard(),
+            const SizedBox(height: 25),
+            _footer(),
+          ],
+        ),
+      ),
     );
   }
+
+  // --------------------------------------------------
+  // BRANDING PANEL
+  // --------------------------------------------------
 
   Widget _brandingPanel() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         _logo(),
+
         const SizedBox(height: 75),
 
         const Text(
@@ -220,18 +271,27 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               'manage services and build a better connected community.',
           style: TextStyle(
             color: Color(0xFFC5DED7),
-            fontSize: 16,
-            height: 1.7,
+            fontSize: 15,
+            height: 1.8,
           ),
         ),
 
-        const SizedBox(height: 45),
+        const SizedBox(height: 42),
 
-        _feature(Icons.analytics_rounded, 'Real-time municipal insights'),
-        const SizedBox(height: 19),
-        _feature(Icons.people_alt_rounded, 'Centralized user management'),
-        const SizedBox(height: 19),
-        _feature(Icons.verified_user_rounded, 'Secure administrator access'),
+        _feature(
+          Icons.analytics_rounded,
+          'Real-time municipal insights',
+        ),
+        const SizedBox(height: 20),
+        _feature(
+          Icons.people_alt_rounded,
+          'Centralized user management',
+        ),
+        const SizedBox(height: 20),
+        _feature(
+          Icons.verified_user_rounded,
+          'Secure administrator access',
+        ),
 
         const SizedBox(height: 65),
 
@@ -252,7 +312,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     return Column(
       children: [
         _logo(),
-        const SizedBox(height: 16),
+        const SizedBox(height: 15),
         const Text(
           'Your city. Your community. Better connected.',
           textAlign: TextAlign.center,
@@ -266,13 +326,17 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // WARDLY LOGO
+  // --------------------------------------------------
+
   Widget _logo() {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          height: 54,
-          width: 54,
+          height: 55,
+          width: 55,
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(17),
@@ -290,7 +354,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             size: 30,
           ),
         ),
-        const SizedBox(width: 13),
+
+        const SizedBox(width: 14),
+
         const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -318,19 +384,27 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // FEATURE ITEMS
+  // --------------------------------------------------
+
   Widget _feature(IconData icon, String text) {
     return Row(
       children: [
         Container(
-          height: 38,
-          width: 38,
+          height: 40,
+          width: 40,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(icon, color: const Color(0xFFB7E8D5), size: 20),
+          child: Icon(
+            icon,
+            color: const Color(0xFFB7E8D5),
+            size: 20,
+          ),
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 15),
         Text(
           text,
           style: const TextStyle(
@@ -343,15 +417,23 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
+  // --------------------------------------------------
+  // LOGIN CARD
+  // --------------------------------------------------
+
   Widget _loginCard() {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(30),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.7),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.20),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 45,
             offset: const Offset(0, 20),
           ),
@@ -361,11 +443,13 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
+            // Admin badge
             Container(
               padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 7,
+                horizontal: 13,
+                vertical: 8,
               ),
               decoration: BoxDecoration(
                 color: mint,
@@ -374,7 +458,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.shield_rounded, color: emerald, size: 15),
+                  Icon(
+                    Icons.shield_rounded,
+                    color: emerald,
+                    size: 15,
+                  ),
                   SizedBox(width: 7),
                   Text(
                     'ADMINISTRATOR ACCESS',
@@ -389,12 +477,12 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               ),
             ),
 
-            const SizedBox(height: 26),
+            const SizedBox(height: 27),
 
             const Text(
               'Welcome back!',
               style: TextStyle(
-                color: Color(0xFF123B35),
+                color: textDark,
                 fontSize: 30,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.8,
@@ -406,9 +494,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             const Text(
               'Sign in to continue to your administration dashboard.',
               style: TextStyle(
-                color: Color(0xFF7C8985),
+                color: textMuted,
                 fontSize: 13,
-                height: 1.5,
+                height: 1.6,
               ),
             ),
 
@@ -421,6 +509,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.email],
               decoration: _inputDecoration(
                 'admin@example.com',
                 Icons.mail_outline_rounded,
@@ -429,9 +519,13 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter your email address';
                 }
-                if (!value.contains('@')) {
+
+                if (!RegExp(
+                  r'^[^@]+@[^@]+\.[^@]+$',
+                ).hasMatch(value.trim())) {
                   return 'Please enter a valid email';
                 }
+
                 return null;
               },
             ),
@@ -445,6 +539,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             TextFormField(
               controller: _passwordController,
               obscureText: _obscurePassword,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onFieldSubmitted: (_) {
+                if (!_isLoading) _login();
+              },
               decoration: _inputDecoration(
                 'Enter your password',
                 Icons.lock_outline_rounded,
@@ -474,15 +573,17 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
             const SizedBox(height: 30),
 
+            // Sign in button
             SizedBox(
               width: double.infinity,
-              height: 57,
+              height: 56,
               child: ElevatedButton(
                 onPressed: _isLoading ? null : _login,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: emerald,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: emerald.withValues(alpha: 0.6),
+                  disabledBackgroundColor:
+                  emerald.withValues(alpha: 0.6),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -490,8 +591,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                 ),
                 child: _isLoading
                     ? const SizedBox(
-                  height: 23,
-                  width: 23,
+                  height: 22,
+                  width: 22,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
                     color: Colors.white,
@@ -508,7 +609,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       ),
                     ),
                     SizedBox(width: 12),
-                    Icon(Icons.arrow_forward_rounded, size: 19),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 19,
+                    ),
                   ],
                 ),
               ),
@@ -520,21 +624,21 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
             const SizedBox(height: 17),
 
-            Row(
+            const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.verified_user_rounded,
                   color: emerald,
                   size: 17,
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     'Your administrator account is protected.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.grey.shade600,
+                      color: Color(0xFF788780),
                       fontSize: 11,
                     ),
                   ),
@@ -546,6 +650,10 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       ),
     );
   }
+
+  // --------------------------------------------------
+  // FORM COMPONENTS
+  // --------------------------------------------------
 
   Widget _fieldLabel(String label) {
     return Text(
@@ -574,18 +682,21 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         size: 20,
       ),
       filled: true,
-      fillColor: const Color(0xFFF5F8F6),
+      fillColor: surface,
       contentPadding: const EdgeInsets.symmetric(
         horizontal: 15,
         vertical: 18,
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFE7EEEA)),
+        borderSide: const BorderSide(
+          color: Color(0xFFE7EEEA),
+        ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFE7EEEA),
+        borderSide: const BorderSide(
+          color: Color(0xFFE7EEEA),
         ),
       ),
       focusedBorder: OutlineInputBorder(
@@ -597,14 +708,27 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Colors.redAccent),
+        borderSide: const BorderSide(
+          color: Colors.redAccent,
+        ),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: const BorderSide(
+          color: Colors.redAccent,
+          width: 1.5,
+        ),
       ),
     );
   }
 
+  // --------------------------------------------------
+  // FOOTER
+  // --------------------------------------------------
+
   Widget _footer() {
     return const Text(
-      'WARDLY • MUNICIPAL MANAGEMENT SYSTEM',
+      'WARDLY  •  MUNICIPAL MANAGEMENT SYSTEM',
       textAlign: TextAlign.center,
       style: TextStyle(
         color: Color(0xFFB8D7CD),
