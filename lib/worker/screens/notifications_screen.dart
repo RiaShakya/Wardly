@@ -1,37 +1,205 @@
 
-
 import 'package:flutter/material.dart';
 
-class WorkerNotificationsScreen extends StatelessWidget {
+import '../../shared/models/notification_model.dart';
+import '../../shared/services/api_service.dart';
+
+class WorkerNotificationsScreen extends StatefulWidget {
   const WorkerNotificationsScreen({super.key});
 
+  @override
+  State<WorkerNotificationsScreen> createState() =>
+      _WorkerNotificationsScreenState();
+}
+
+class _WorkerNotificationsScreenState
+    extends State<WorkerNotificationsScreen> {
   static const Color primaryGreen = Color(0xFF07834B);
   static const Color backgroundColor = Color(0xFFF6F8F7);
   static const Color textColor = Color(0xFF202B25);
 
-  final List<Map<String, dynamic>> notifications = const [
-    {
-      'title': 'New Task Assigned',
-      'message': 'A new community maintenance task has been assigned to you.',
-      'time': 'Today',
-      'icon': Icons.assignment_outlined,
-      'color': Color(0xFF3985C8),
-    },
-    {
-      'title': 'Task Reminder',
-      'message': 'Remember to update the progress of your assigned work.',
-      'time': 'Yesterday',
-      'icon': Icons.notifications_active_outlined,
-      'color': Color(0xFFE2A02D),
-    },
-    {
-      'title': 'Work Completed',
-      'message': 'Your previous task update has been recorded.',
-      'time': '2 days ago',
-      'icon': Icons.check_circle_outline,
-      'color': Color(0xFF07834B),
-    },
-  ];
+  List<NotificationModel> notifications = [];
+
+  bool isLoading = true;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  // FETCH NOTIFICATIONS FROM SQL SERVER
+  Future<void> _loadNotifications() async {
+    if (mounted) {
+      setState(() {
+        isLoading = true;
+        errorMessage = null;
+      });
+    }
+
+    try {
+      final result = await ApiService.getNotifications();
+
+      if (!mounted) return;
+
+      setState(() {
+        notifications = result;
+        isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = error.toString().replaceFirst('Exception: ', '');
+        isLoading = false;
+      });
+    }
+  }
+
+  // FORMAT NOTIFICATION DATE
+  String _formatTime(DateTime? createdAt) {
+    if (createdAt == null) {
+      return 'Recently';
+    }
+
+    final date = createdAt.toLocal();
+    final now = DateTime.now();
+
+    final notificationDate =
+    DateTime(date.year, date.month, date.day);
+
+    final today = DateTime(now.year, now.month, now.day);
+
+    final difference = today.difference(notificationDate).inDays;
+
+    if (difference == 0) {
+      return 'Today';
+    }
+
+    if (difference == 1) {
+      return 'Yesterday';
+    }
+
+    if (difference < 7) {
+      return '$difference days ago';
+    }
+
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  // SELECT ICON AND COLOR BASED ON NOTIFICATION TYPE
+  IconData _getNotificationIcon(NotificationModel notification) {
+    final content =
+    '${notification.type ?? ''} ${notification.title}'
+        .toLowerCase();
+
+    if (content.contains('assign') ||
+        content.contains('task')) {
+      return Icons.assignment_outlined;
+    }
+
+    if (content.contains('complete') ||
+        content.contains('verified') ||
+        content.contains('resolved')) {
+      return Icons.check_circle_outline;
+    }
+
+    return Icons.notifications_active_outlined;
+  }
+
+  Color _getNotificationColor(NotificationModel notification) {
+    final content =
+    '${notification.type ?? ''} ${notification.title}'
+        .toLowerCase();
+
+    if (content.contains('assign') ||
+        content.contains('task')) {
+      return const Color(0xFF3985C8);
+    }
+
+    if (content.contains('complete') ||
+        content.contains('verified') ||
+        content.contains('resolved')) {
+      return primaryGreen;
+    }
+
+    return const Color(0xFFE2A02D);
+  }
+
+  // BUILD NOTIFICATION CARDS
+  Widget _buildNotificationCard(
+      NotificationModel notification) {
+    final color = _getNotificationColor(notification);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.035),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(
+              _getNotificationIcon(notification),
+              color: color,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  notification.title,
+                  style: const TextStyle(
+                    color: textColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  notification.message,
+                  style: TextStyle(
+                    color: Colors.grey.shade600,
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _formatTime(notification.createdAt),
+                  style: const TextStyle(
+                    color: primaryGreen,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +221,7 @@ class WorkerNotificationsScreen extends StatelessWidget {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,77 +278,89 @@ class WorkerNotificationsScreen extends StatelessWidget {
 
               const SizedBox(height: 14),
 
-              ...notifications.map((notification) {
-                final color = notification['color'] as Color;
+              // LOADING
+              if (isLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: primaryGreen,
+                    ),
+                  ),
+                )
 
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.035),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+              // ERROR
+              else if (errorMessage != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 25,
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          color: Colors.grey.shade500,
+                          size: 35,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: _loadNotifications,
+                          child: const Text(
+                            'Try Again',
+                            style: TextStyle(
+                              color: primaryGreen,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        height: 44,
-                        width: 44,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: Icon(
-                          notification['icon'] as IconData,
-                          color: color,
-                          size: 22,
-                        ),
+                )
+
+              // EMPTY NOTIFICATIONS
+              else if (notifications.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 35,
                       ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              notification['title'] as String,
-                              style: const TextStyle(
-                                color: textColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                              ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.notifications_none,
+                            color: Colors.grey.shade400,
+                            size: 42,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No notifications yet.',
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 13,
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              notification['message'] as String,
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 12,
-                                height: 1.5,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              notification['time'] as String,
-                              style: const TextStyle(
-                                color: primaryGreen,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                  )
+
+                // ACTUAL SQL NOTIFICATIONS
+                else
+                  ...notifications.map(
+                        (notification) =>
+                        _buildNotificationCard(notification),
                   ),
-                );
-              }),
             ],
           ),
         ),
