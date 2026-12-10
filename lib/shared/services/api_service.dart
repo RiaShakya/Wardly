@@ -222,6 +222,106 @@ class ApiService {
   }
 
 
+  // ==================================================
+  // ADMIN: MUNICIPALITY MANAGEMENT
+  // ==================================================
+
+  // Retrieve all municipalities and their wards.
+  static Future<List<dynamic>> getAdminMunicipalities() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/locations/municipalities'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<dynamic>.from(data['municipalities'] ?? []);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve municipalities.',
+    );
+  }
+
+  // Create a municipality with its wards.
+  static Future<void> createMunicipality({
+    required String name,
+    required List<String> wards,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/locations/municipalities'),
+      headers: headers,
+      body: jsonEncode({
+        'name': name.trim(),
+        'wards': wards,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to create municipality.',
+    );
+  }
+
+  // Update a municipality and its wards.
+  static Future<void> updateMunicipality({
+    required String id,
+    required String name,
+    required List<String> wards,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/locations/municipalities/$id'),
+      headers: headers,
+      body: jsonEncode({
+        'name': name.trim(),
+        'wards': wards,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to update municipality.',
+    );
+  }
+
+  // Delete a municipality.
+  static Future<void> deleteMunicipality(String id) async {
+    final headers = await _headers();
+
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/locations/municipalities/$id'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to delete municipality.',
+    );
+  }
+
+
   // ===============================
   // ADMIN CATEGORY API
   // ===============================
@@ -1088,5 +1188,30 @@ class ApiService {
     );
   }
 
+
+  // ==================================================
+  // ADMIN: PROJECT MANAGEMENT
+  // ==================================================
+
+  // Retrieve all projects from SQL Server.
+  static Future<List<dynamic>> getAdminProjects() async {
+    final headers = await _headers();
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/projects'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 &&
+        data['success'] == true) {
+      return List<dynamic>.from(data['projects'] ?? []);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to retrieve projects.',
+    );
+  }
 
 }

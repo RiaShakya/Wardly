@@ -1,6 +1,6 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 
 class AdminMunicipalitiesScreen extends StatefulWidget {
   const AdminMunicipalitiesScreen({super.key});
@@ -16,29 +16,59 @@ class _AdminMunicipalitiesScreenState
   static const Color darkGreen = Color(0xFF102E25);
   static const Color background = Color(0xFFF3F7F5);
 
-  final CollectionReference<Map<String, dynamic>> municipalitiesRef =
-  FirebaseFirestore.instance.collection('municipalities');
+  late Future<List<dynamic>> municipalitiesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    loadMunicipalities();
+  }
+
+  void loadMunicipalities() {
+    municipalitiesFuture = ApiService.getAdminMunicipalities();
+  }
+
+  Future<void> refreshMunicipalities() async {
+    setState(() {
+      loadMunicipalities();
+    });
+
+    try {
+      await municipalitiesFuture;
+    } catch (_) {
+      // FutureBuilder displays the error.
+    }
+  }
+
+  List<String> readWards(Map<String, dynamic> data) {
+    final rawWards = data['wards'];
+
+    if (rawWards is! List) return [];
+
+    return rawWards.map((ward) => ward.toString()).toList();
+  }
 
   Future<void> showMunicipalityDialog({
-    String? documentId,
+    String? municipalityId,
     String? currentName,
     List<String>? currentWards,
   }) async {
-    await showDialog<void>(
+    final result = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return _MunicipalityDialog(
-          municipalitiesRef: municipalitiesRef,
-          documentId: documentId,
-          currentName: currentName,
-          currentWards: currentWards,
-        );
-      },
+      builder: (dialogContext) => _MunicipalityDialog(
+        municipalityId: municipalityId,
+        currentName: currentName,
+        currentWards: currentWards,
+      ),
     );
+
+    if (result == true && mounted) {
+      await refreshMunicipalities();
+    }
   }
 
   Future<void> deleteMunicipality(
-      String documentId,
+      String municipalityId,
       String name,
       ) async {
     final confirm = await showDialog<bool>(
@@ -56,8 +86,7 @@ class _AdminMunicipalitiesScreenState
         ),
         content: Text(
           'Are you sure you want to delete "$name"? '
-              'Existing officer, citizen, project and report records '
-              'will not be automatically updated.',
+              'Municipalities linked to existing records cannot be deleted.',
         ),
         actions: [
           TextButton(
@@ -86,7 +115,11 @@ class _AdminMunicipalitiesScreenState
     if (confirm != true) return;
 
     try {
-      await municipalitiesRef.doc(documentId).delete();
+      await ApiService.deleteMunicipality(municipalityId);
+
+      if (!mounted) return;
+
+      await refreshMunicipalities();
 
       if (!mounted) return;
 
@@ -101,19 +134,13 @@ class _AdminMunicipalitiesScreenState
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not delete municipality: $e'),
+          content: Text(
+            'Could not delete municipality: ${e.toString()}',
+          ),
           backgroundColor: Colors.red,
         ),
       );
     }
-  }
-
-  List<String> readWards(Map<String, dynamic> data) {
-    final rawWards = data['wards'];
-
-    if (rawWards is! List) return [];
-
-    return rawWards.map((ward) => ward.toString()).toList();
   }
 
   @override
@@ -131,10 +158,18 @@ class _AdminMunicipalitiesScreenState
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: municipalitiesRef.orderBy('name').snapshots(),
+      body: FutureBuilder<List<dynamic>>(
+        future: municipalitiesFuture,
         builder: (context, snapshot) {
-          final documents = snapshot.data?.docs ?? [];
+          final municipalities = snapshot.data ?? [];
+
+          final totalWards = municipalities.fold<int>(
+            0,
+                (total, item) {
+              final data = Map<String, dynamic>.from(item as Map);
+              return total + readWards(data).length;
+            },
+          );
 
           return CustomScrollView(
             slivers: [
@@ -165,7 +200,9 @@ class _AdminMunicipalitiesScreenState
                     ),
                     child: SafeArea(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 75, 22, 18),
+                        padding: const EdgeInsets.fromLTRB(
+                          22, 75, 22, 18,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.end,
@@ -213,12 +250,9 @@ class _AdminMunicipalitiesScreenState
                         child: _SummaryCard(
                           icon: Icons.location_city_rounded,
                           title: 'Municipalities',
-                          value: snapshot.hasError
-                              ? '--'
-                              : snapshot.connectionState ==
-                              ConnectionState.waiting
-                              ? '--'
-                              : documents.length.toString(),
+                          value: snapshot.hasData
+                              ? municipalities.length.toString()
+                              : '--',
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -226,15 +260,9 @@ class _AdminMunicipalitiesScreenState
                         child: _SummaryCard(
                           icon: Icons.account_tree_outlined,
                           title: 'Total Wards',
-                          value: snapshot.hasError ||
-                              snapshot.connectionState ==
-                                  ConnectionState.waiting
-                              ? '--'
-                              : documents.fold<int>(
-                            0,
-                                (total, doc) =>
-                            total + readWards(doc.data()).length,
-                          ).toString(),
+                          value: snapshot.hasData
+                              ? totalWards.toString()
+                              : '--',
                         ),
                       ),
                     ],
@@ -257,10 +285,9 @@ class _AdminMunicipalitiesScreenState
                           ),
                         ),
                       ),
-                      if (!snapshot.hasError &&
-                          snapshot.connectionState != ConnectionState.waiting)
+                      if (snapshot.hasData)
                         Text(
-                          '${documents.length} records',
+                          '${municipalities.length} records',
                           style: const TextStyle(
                             color: Colors.grey,
                             fontSize: 12,
@@ -278,17 +305,18 @@ class _AdminMunicipalitiesScreenState
                   child: _MessageState(
                     icon: Icons.error_outline,
                     title: 'Unable to load municipalities',
-                    subtitle: '${snapshot.error}',
+                    subtitle: snapshot.error.toString(),
                   ),
                 )
-              else if (snapshot.connectionState == ConnectionState.waiting)
+              else if (snapshot.connectionState ==
+                  ConnectionState.waiting)
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: CircularProgressIndicator(color: green),
                   ),
                 )
-              else if (documents.isEmpty)
+              else if (municipalities.isEmpty)
                   const SliverFillRemaining(
                     hasScrollBody: false,
                     child: _MessageState(
@@ -304,8 +332,11 @@ class _AdminMunicipalitiesScreenState
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate(
                             (context, index) {
-                          final document = documents[index];
-                          final data = document.data();
+                          final data = Map<String, dynamic>.from(
+                            municipalities[index] as Map,
+                          );
+
+                          final id = data['id']?.toString() ?? '';
                           final name =
                               data['name']?.toString() ?? 'Unnamed';
                           final wards = readWards(data);
@@ -314,15 +345,15 @@ class _AdminMunicipalitiesScreenState
                             name: name,
                             wards: wards,
                             onEdit: () => showMunicipalityDialog(
-                              documentId: document.id,
+                              municipalityId: id,
                               currentName: name,
                               currentWards: wards,
                             ),
                             onDelete: () =>
-                                deleteMunicipality(document.id, name),
+                                deleteMunicipality(id, name),
                           );
                         },
-                        childCount: documents.length,
+                        childCount: municipalities.length,
                       ),
                     ),
                   ),
@@ -659,14 +690,12 @@ class _MessageState extends StatelessWidget {
 // ======================================================
 
 class _MunicipalityDialog extends StatefulWidget {
-  final CollectionReference<Map<String, dynamic>> municipalitiesRef;
-  final String? documentId;
+  final String? municipalityId;
   final String? currentName;
   final List<String>? currentWards;
 
   const _MunicipalityDialog({
-    required this.municipalitiesRef,
-    this.documentId,
+    this.municipalityId,
     this.currentName,
     this.currentWards,
   });
@@ -682,7 +711,7 @@ class _MunicipalityDialogState extends State<_MunicipalityDialog> {
 
   bool isSaving = false;
 
-  bool get isEditing => widget.documentId != null;
+  bool get isEditing => widget.municipalityId != null;
 
   @override
   void initState() {
@@ -760,60 +789,22 @@ class _MunicipalityDialogState extends State<_MunicipalityDialog> {
     });
 
     try {
-      final duplicate = await widget.municipalitiesRef
-          .where('name', isEqualTo: name)
-          .get();
-
-      final hasDuplicate = duplicate.docs.any(
-            (doc) => doc.id != widget.documentId,
-      );
-
-      if (hasDuplicate) {
-        if (!mounted) return;
-
-        setState(() {
-          isSaving = false;
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This municipality already exists.'),
-          ),
-        );
-        return;
-      }
-
       if (isEditing) {
-        await widget.municipalitiesRef
-            .doc(widget.documentId)
-            .update({
-          'name': name,
-          'wards': wardNumbers,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        await ApiService.updateMunicipality(
+          id: widget.municipalityId!,
+          name: name,
+          wards: wardNumbers,
+        );
       } else {
-        await widget.municipalitiesRef.add({
-          'name': name,
-          'wards': wardNumbers,
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        await ApiService.createMunicipality(
+          name: name,
+          wards: wardNumbers,
+        );
       }
 
       if (!mounted) return;
 
-      Navigator.of(context).pop();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isEditing
-                ? 'Municipality updated successfully.'
-                : 'Municipality added successfully.',
-          ),
-          backgroundColor: const Color(0xFF087F5B),
-        ),
-      );
+      Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
 
@@ -848,11 +839,15 @@ class _MunicipalityDialogState extends State<_MunicipalityDialog> {
       fillColor: const Color(0xFFF6F9F7),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDCE8E0)),
+        borderSide: const BorderSide(
+          color: Color(0xFFDCE8E0),
+        ),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDCE8E0)),
+        borderSide: const BorderSide(
+          color: Color(0xFFDCE8E0),
+        ),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

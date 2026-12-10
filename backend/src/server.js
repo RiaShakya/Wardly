@@ -12,6 +12,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const workerRoutes = require('./routes/workerRoutes');
 const noticeRoutes = require('./routes/noticeRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
+const projectRoutes = require('./routes/projectRoutes');
 
 const app = express();
 
@@ -25,6 +26,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/workers', workerRoutes);
 app.use('/api/notices', noticeRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/projects', projectRoutes);
 
 // Home route
 app.get('/', (req, res) => {

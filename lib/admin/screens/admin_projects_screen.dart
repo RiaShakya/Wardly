@@ -1,6 +1,6 @@
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:wardly_app/shared/services/api_service.dart';
 
 const Color emerald = Color(0xFF087F5B);
 const Color darkGreen = Color(0xFF102E25);
@@ -15,16 +15,153 @@ class AdminProjectsScreen extends StatefulWidget {
 }
 
 class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
-  String selectedMunicipalityId = 'all';
+  String selectedMunicipality = 'all';
   String selectedWard = 'all';
 
+  Future<_ProjectsData>? dataFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    dataFuture = _loadData();
+  }
+
+  Future<_ProjectsData> _loadData() async {
+    final results = await Future.wait([
+      ApiService.getAdminMunicipalities(),
+      ApiService.getAdminProjects(),
+    ]);
+
+    final municipalities = List<dynamic>.from(results[0]);
+    final rawProjects = List<dynamic>.from(results[1]);
+
+    final projects = rawProjects.map((item) {
+      final project = Map<String, dynamic>.from(item as Map);
+
+      return <String, dynamic>{
+        'id': _value(project, ['ProjectID', 'projectId', 'id']),
+        'name': _value(project, ['Name', 'name']) ?? 'Untitled Project',
+        'description': _value(project, ['Description', 'description']),
+        'category': _value(project, ['Category', 'category']),
+        'location': _value(project, ['Location', 'location']),
+        'municipality': _value(project, ['Municipality', 'municipality']),
+        'wardNumber': _value(
+          project,
+          ['WardNumber', 'wardNumber', 'ward_number'],
+        ),
+        'budget': _value(project, ['Budget', 'budget']) ?? 0,
+        'progress': _value(project, ['Progress', 'progress']) ?? 0,
+        'status': _value(project, ['Status', 'status']) ?? 'Planned',
+        'startDate': _value(project, ['StartDate', 'startDate']),
+        'endDate': _value(project, ['EndDate', 'endDate']),
+        'imageURL': _value(project, ['ImageURL', 'imageURL']),
+      };
+    }).toList();
+
+    return _ProjectsData(
+      municipalities: municipalities,
+      projects: projects,
+    );
+  }
+
+  static dynamic _value(
+      Map<String, dynamic> map,
+      List<String> possibleKeys,
+      ) {
+    for (final key in possibleKeys) {
+      if (map.containsKey(key)) return map[key];
+    }
+
+    // SQL/API responses may use different letter casing.
+    for (final entry in map.entries) {
+      for (final key in possibleKeys) {
+        if (entry.key.toLowerCase() == key.toLowerCase()) {
+          return entry.value;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  String _municipalityName(dynamic municipality) {
+    if (municipality is! Map) return '';
+
+    final map = Map<String, dynamic>.from(municipality);
+
+    return _value(map, ['Name', 'name', 'MunicipalityName'])
+        ?.toString() ??
+        '';
+  }
+
+  List<String> _getWards(
+      String municipalityName,
+      List<dynamic> municipalities,
+      List<Map<String, dynamic>> projects,
+      ) {
+    final selected = municipalities.where((municipality) {
+      return _municipalityName(municipality) == municipalityName;
+    }).toList();
+
+    if (selected.isNotEmpty && selected.first is Map) {
+      final municipality =
+      Map<String, dynamic>.from(selected.first as Map);
+
+      final rawWards = _value(
+        municipality,
+        ['wards', 'Wards', 'WardNumbers', 'wardNumbers'],
+      );
+
+      if (rawWards is List && rawWards.isNotEmpty) {
+        return rawWards.map((ward) {
+          if (ward is Map) {
+            final wardMap = Map<String, dynamic>.from(ward);
+            return _value(
+              wardMap,
+              ['WardNumber', 'wardNumber', 'Number', 'number'],
+            )?.toString() ??
+                '';
+          }
+
+          return ward.toString();
+        }).where((ward) => ward.isNotEmpty).toSet().toList()
+          ..sort(_compareWards);
+      }
+    }
+
+    // Fallback: derive available wards from projects in this municipality.
+    final wards = projects
+        .where((project) =>
+    project['municipality']?.toString() == municipalityName)
+        .map((project) => project['wardNumber']?.toString() ?? '')
+        .where((ward) => ward.isNotEmpty)
+        .toSet()
+        .toList();
+
+    wards.sort(_compareWards);
+    return wards;
+  }
+
+  int _compareWards(String a, String b) {
+    final numberA = int.tryParse(a);
+    final numberB = int.tryParse(b);
+
+    if (numberA != null && numberB != null) {
+      return numberA.compareTo(numberB);
+    }
+
+    return a.compareTo(b);
+  }
+
   String formatDate(dynamic value) {
+    if (value == null) return 'Not specified';
+
     DateTime? date;
 
-    if (value is Timestamp) {
-      date = value.toDate();
-    } else if (value is DateTime) {
+    if (value is DateTime) {
       date = value;
+    } else {
+      date = DateTime.tryParse(value.toString());
     }
 
     if (date == null) return 'Not specified';
@@ -32,6 +169,22 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/'
         '${date.year}';
+  }
+
+  double _progressValue(dynamic value) {
+    final number = value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString() ?? '') ?? 0;
+
+    return number.clamp(0.0, 100.0);
+  }
+
+  String _money(dynamic value) {
+    final number = value is num
+        ? value
+        : num.tryParse(value?.toString() ?? '') ?? 0;
+
+    return number.toString();
   }
 
   // ======================================================
@@ -42,8 +195,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
       BuildContext context,
       Map<String, dynamic> project,
       ) {
-    final progress =
-        (project['progress'] as num?)?.toDouble() ?? 0;
+    final progress = _progressValue(project['progress']);
 
     showModalBottomSheet(
       context: context,
@@ -134,14 +286,12 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                       _detailRow(
                         Icons.category_outlined,
                         'Category',
-                        project['category']?.toString() ??
-                            'Not specified',
+                        project['category']?.toString() ?? 'Not specified',
                       ),
                       _detailRow(
                         Icons.location_on_outlined,
                         'Location',
-                        project['location']?.toString() ??
-                            'Not specified',
+                        project['location']?.toString() ?? 'Not specified',
                       ),
                       _detailRow(
                         Icons.location_city_outlined,
@@ -152,12 +302,13 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                       _detailRow(
                         Icons.home_work_outlined,
                         'Ward Number',
-                        '${project['wardNumber'] ?? 'Not specified'}',
+                        project['wardNumber']?.toString() ??
+                            'Not specified',
                       ),
                       _detailRow(
                         Icons.currency_rupee,
                         'Estimated Budget',
-                        'NPR ${project['budget'] ?? 0}',
+                        'NPR ${_money(project['budget'])}',
                       ),
                       _detailRow(
                         Icons.calendar_today_outlined,
@@ -242,7 +393,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(20),
                               child: LinearProgressIndicator(
-                                value: (progress / 100).clamp(0.0, 1.0),
+                                value: progress / 100,
                                 minHeight: 9,
                                 color: emerald,
                                 backgroundColor:
@@ -266,8 +417,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          onPressed: () =>
-                              Navigator.pop(sheetContext),
+                          onPressed: () => Navigator.pop(sheetContext),
                           child: const Text('Close Details'),
                         ),
                       ),
@@ -339,35 +489,24 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
 
   bool _matchesLocation(
       Map<String, dynamic> project,
-      String municipalityId,
-      String municipalityName,
+      String municipality,
       String ward,
       ) {
-    if (municipalityId != 'all') {
-      final projectMunicipalityId =
-      project['municipalityId']?.toString();
-
-      final projectMunicipality =
-      project['municipality']?.toString();
-
-      final matchesMunicipality =
-          projectMunicipalityId == municipalityId ||
-              projectMunicipality == municipalityName;
-
-      if (!matchesMunicipality) return false;
+    if (municipality != 'all' &&
+        project['municipality']?.toString() != municipality) {
+      return false;
     }
 
-    if (ward != 'all') {
-      if (project['wardNumber']?.toString() != ward) {
-        return false;
-      }
+    if (ward != 'all' &&
+        project['wardNumber']?.toString() != ward) {
+      return false;
     }
 
     return true;
   }
 
   // ======================================================
-  // SUMMARY ITEM
+  // SUMMARY
   // ======================================================
 
   Widget _summary(String label, int value) {
@@ -419,9 +558,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
       BuildContext context,
       Map<String, dynamic> project,
       ) {
-    final progress =
-        (project['progress'] as num?)?.toDouble() ?? 0;
-
+    final progress = _progressValue(project['progress']);
     final status = project['status']?.toString() ?? 'Planned';
     final statusColor = _statusColor(status);
 
@@ -565,10 +702,9 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: LinearProgressIndicator(
-                  value: (progress / 100).clamp(0.0, 1.0),
+                  value: progress / 100,
                   minHeight: 8,
-                  backgroundColor:
-                  emerald.withValues(alpha: 0.12),
+                  backgroundColor: emerald.withValues(alpha: 0.12),
                   color: emerald,
                 ),
               ),
@@ -582,7 +718,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                   ),
                   const SizedBox(width: 3),
                   Text(
-                    'NPR ${project['budget'] ?? 0}',
+                    'NPR ${_money(project['budget'])}',
                     style: const TextStyle(
                       color: darkGreen,
                       fontWeight: FontWeight.w600,
@@ -613,34 +749,29 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
 
   Widget _buildProjects(
       BuildContext context,
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> projectDocs,
-      String municipalityId,
-      String municipalityName,
-      String ward,
+      List<Map<String, dynamic>> allProjects,
       ) {
-    final projects = projectDocs
-        .map((doc) => {
-      ...doc.data(),
-      'id': doc.id,
-    })
+    final projects = allProjects
         .where(
           (project) => _matchesLocation(
         project,
-        municipalityId,
-        municipalityName,
-        ward,
+        selectedMunicipality,
+        selectedWard,
       ),
     )
         .toList();
 
-    final ongoing =
-        projects.where((p) => p['status'] == 'Ongoing').length;
+    final ongoing = projects.where(
+          (p) => p['status'].toString().toLowerCase() == 'ongoing',
+    ).length;
 
-    final completed =
-        projects.where((p) => p['status'] == 'Completed').length;
+    final completed = projects.where(
+          (p) => p['status'].toString().toLowerCase() == 'completed',
+    ).length;
 
-    final planned =
-        projects.where((p) => p['status'] == 'Planned').length;
+    final planned = projects.where(
+          (p) => p['status'].toString().toLowerCase() == 'planned',
+    ).length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
@@ -756,9 +887,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
               ],
             ),
           ),
-        ...projects.map(
-              (project) => _projectCard(context, project),
-        ),
+        ...projects.map((project) => _projectCard(context, project)),
       ],
     );
   }
@@ -771,60 +900,94 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: pageColor,
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('municipalities')
-            .orderBy('name')
-            .snapshots(),
-        builder: (context, municipalitySnapshot) {
-          if (municipalitySnapshot.hasError) {
-            return const Center(
-              child: Text('Unable to load municipalities.'),
-            );
-          }
-
-          if (!municipalitySnapshot.hasData) {
+      body: FutureBuilder<_ProjectsData>(
+        future: dataFuture ??= _loadData(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(color: emerald),
             );
           }
 
-          final municipalityDocs =
-              municipalitySnapshot.data!.docs;
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.redAccent,
+                      size: 42,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Unable to load projects or municipalities.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: darkGreen,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.grey,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          dataFuture = _loadData();
+                        });
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: emerald,
+                      ),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
 
-          final availableIds =
-          municipalityDocs.map((doc) => doc.id).toSet();
+          final data = snapshot.data!;
+          final municipalities = data.municipalities;
+          final projects = data.projects;
 
-          final effectiveMunicipalityId =
-          selectedMunicipalityId == 'all' ||
-              availableIds.contains(selectedMunicipalityId)
-              ? selectedMunicipalityId
+          final municipalityNames = municipalities
+              .map(_municipalityName)
+              .where((name) => name.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+
+          final effectiveMunicipality =
+          selectedMunicipality == 'all' ||
+              municipalityNames.contains(selectedMunicipality)
+              ? selectedMunicipality
               : 'all';
 
-          final selectedMunicipalityDoc =
-          effectiveMunicipalityId == 'all'
-              ? null
-              : municipalityDocs.firstWhere(
-                (doc) => doc.id == effectiveMunicipalityId,
+          final wards = effectiveMunicipality == 'all'
+              ? <String>[]
+              : _getWards(
+            effectiveMunicipality,
+            municipalities,
+            projects,
           );
-
-          final municipalityName = selectedMunicipalityDoc
-              ?.data()['name']
-              ?.toString() ??
-              '';
-
-          final rawWards = selectedMunicipalityDoc?.data()['wards'];
-
-          final wards = rawWards is List
-              ? rawWards.map((ward) => ward.toString()).toList()
-              : <String>[];
 
           final effectiveWard =
           wards.contains(selectedWard) ? selectedWard : 'all';
 
           return Column(
             children: [
-              // HEADER WITH BACK BUTTON
+              // HEADER
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.fromLTRB(
@@ -849,7 +1012,6 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // BACK BUTTON
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(
@@ -938,89 +1100,41 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
-                      initialValue: effectiveMunicipalityId,
+                      value: effectiveMunicipality,
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Municipality',
-                        prefixIcon: const Icon(
-                          Icons.location_city_outlined,
-                          color: emerald,
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFFF6F9F7),
-                        contentPadding:
-                        const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 13,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFDCE8E0),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFDCE8E0),
-                          ),
-                        ),
+                      decoration: _filterDecoration(
+                        'Municipality',
+                        Icons.location_city_outlined,
                       ),
                       items: [
                         const DropdownMenuItem(
                           value: 'all',
                           child: Text('All Municipalities'),
                         ),
-                        ...municipalityDocs.map((doc) {
-                          final name =
-                              doc.data()['name']?.toString() ??
-                                  'Unnamed Municipality';
-
-                          return DropdownMenuItem(
-                            value: doc.id,
+                        ...municipalityNames.map(
+                              (name) => DropdownMenuItem(
+                            value: name,
                             child: Text(
                               name,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          );
-                        }),
+                          ),
+                        ),
                       ],
                       onChanged: (value) {
                         setState(() {
-                          selectedMunicipalityId = value ?? 'all';
+                          selectedMunicipality = value ?? 'all';
                           selectedWard = 'all';
                         });
                       },
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      initialValue: effectiveWard,
+                      value: effectiveWard,
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Ward',
-                        prefixIcon: const Icon(
-                          Icons.home_work_outlined,
-                          color: emerald,
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFFF6F9F7),
-                        contentPadding:
-                        const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 13,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFDCE8E0),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: Color(0xFFDCE8E0),
-                          ),
-                        ),
+                      decoration: _filterDecoration(
+                        'Ward',
+                        Icons.home_work_outlined,
                       ),
                       items: [
                         const DropdownMenuItem(
@@ -1034,8 +1148,7 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                           ),
                         ),
                       ],
-                      onChanged:
-                      effectiveMunicipalityId == 'all' ||
+                      onChanged: effectiveMunicipality == 'all' ||
                           wards.isEmpty
                           ? null
                           : (value) {
@@ -1048,44 +1161,9 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
                 ),
               ),
 
-              // PROJECT STREAM
+              // PROJECT LIST
               Expanded(
-                child: StreamBuilder<
-                    QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('projects')
-                      .snapshots(),
-                  builder: (context, projectSnapshot) {
-                    if (projectSnapshot.hasError) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Unable to load projects. Please check '
-                                'your permissions.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      );
-                    }
-
-                    if (!projectSnapshot.hasData) {
-                      return const Center(
-                        child: CircularProgressIndicator(
-                          color: emerald,
-                        ),
-                      );
-                    }
-
-                    return _buildProjects(
-                      context,
-                      projectSnapshot.data!.docs,
-                      effectiveMunicipalityId,
-                      municipalityName,
-                      effectiveWard,
-                    );
-                  },
-                ),
+                child: _buildProjects(context, projects),
               ),
             ],
           );
@@ -1093,4 +1171,45 @@ class _AdminProjectsScreenState extends State<AdminProjectsScreen> {
       ),
     );
   }
+
+  InputDecoration _filterDecoration(
+      String label,
+      IconData icon,
+      ) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(
+        icon,
+        color: emerald,
+      ),
+      filled: true,
+      fillColor: const Color(0xFFF6F9F7),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 13,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(
+          color: Color(0xFFDCE8E0),
+        ),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(
+          color: Color(0xFFDCE8E0),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectsData {
+  final List<dynamic> municipalities;
+  final List<Map<String, dynamic>> projects;
+
+  const _ProjectsData({
+    required this.municipalities,
+    required this.projects,
+  });
 }

@@ -41,7 +41,7 @@ router.get('/', verifyToken, async (req, res) => {
 
     const result = await sql.query`
       SELECT CategoryID, Name, CreatedAt
-      FROM ProjectCategories
+      FROM dbo.ProjectCategories
       ORDER BY Name ASC
     `;
 
@@ -87,7 +87,7 @@ router.post('/', verifyToken, async (req, res) => {
 
     const existing = await sql.query`
       SELECT CategoryID
-      FROM ProjectCategories
+      FROM dbo.ProjectCategories
       WHERE LOWER(LTRIM(RTRIM(Name))) = LOWER(${name})
     `;
 
@@ -99,7 +99,7 @@ router.post('/', verifyToken, async (req, res) => {
     }
 
     const result = await sql.query`
-      INSERT INTO ProjectCategories (Name)
+      INSERT INTO dbo.ProjectCategories (Name)
       OUTPUT INSERTED.CategoryID, INSERTED.Name, INSERTED.CreatedAt
       VALUES (${name})
     `;
@@ -155,7 +155,7 @@ router.put('/:id', verifyToken, async (req, res) => {
 
     const duplicate = await sql.query`
       SELECT CategoryID
-      FROM ProjectCategories
+      FROM dbo.ProjectCategories
       WHERE LOWER(LTRIM(RTRIM(Name))) = LOWER(${name})
         AND CategoryID <> ${id}
     `;
@@ -168,7 +168,7 @@ router.put('/:id', verifyToken, async (req, res) => {
     }
 
     const result = await sql.query`
-      UPDATE ProjectCategories
+      UPDATE dbo.ProjectCategories
       SET Name = ${name}
       OUTPUT INSERTED.CategoryID, INSERTED.Name, INSERTED.CreatedAt
       WHERE CategoryID = ${id}
@@ -217,7 +217,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
 
     const categoryResult = await sql.query`
       SELECT Name
-      FROM ProjectCategories
+      FROM dbo.ProjectCategories
       WHERE CategoryID = ${id}
     `;
 
@@ -256,7 +256,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     }
 
     await sql.query`
-      DELETE FROM ProjectCategories
+      DELETE FROM dbo.ProjectCategories
       WHERE CategoryID = ${id}
     `;
 
