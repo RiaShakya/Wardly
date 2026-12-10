@@ -25,6 +25,13 @@ class ReportModel {
   final String? assignedWorkerName;
   final String? assignedWorkerEmail;
 
+  // Latest worker task details
+  final String? taskId;
+  final String? taskStatus;
+  final String? completionNotes;
+  final String? completionImageUrl;
+  final DateTime? completedAt;
+
   ReportModel({
     required this.id,
     required this.citizenId,
@@ -44,18 +51,17 @@ class ReportModel {
     this.assignedWorkerId,
     this.assignedWorkerName,
     this.assignedWorkerEmail,
+    this.taskId,
+    this.taskStatus,
+    this.completionNotes,
+    this.completionImageUrl,
+    this.completedAt,
   });
 
   factory ReportModel.fromMap(Map<String, dynamic> data) {
     DateTime? parseDate(dynamic value) {
-      if (value is DateTime) {
-        return value;
-      }
-
-      if (value is String) {
-        return DateTime.tryParse(value);
-      }
-
+      if (value is DateTime) return value;
+      if (value is String) return DateTime.tryParse(value);
       return null;
     }
 
@@ -65,8 +71,7 @@ class ReportModel {
       citizenId:
       (data['CitizenID'] ?? data['citizenId'] ?? '').toString(),
 
-      title:
-      (data['Title'] ?? data['title'] ?? '').toString(),
+      title: (data['Title'] ?? data['title'] ?? '').toString(),
 
       category:
       (data['Category'] ?? data['category'] ?? '').toString(),
@@ -99,9 +104,11 @@ class ReportModel {
       officerRemarks:
       (data['OfficerRemarks'] ?? data['officerRemarks'] ?? '').toString(),
 
-      createdAt: parseDate(data['CreatedAt'] ?? data['createdAt']),
+      createdAt:
+      parseDate(data['CreatedAt'] ?? data['createdAt']),
 
-      updatedAt: parseDate(data['UpdatedAt'] ?? data['updatedAt']),
+      updatedAt:
+      parseDate(data['UpdatedAt'] ?? data['updatedAt']),
 
       assignedWorkerId:
       (data['AssignedWorkerID'] ?? data['assignedWorkerId'])?.toString(),
@@ -111,6 +118,21 @@ class ReportModel {
 
       assignedWorkerEmail:
       (data['AssignedWorkerEmail'] ?? data['assignedWorkerEmail'])?.toString(),
+
+      taskId:
+      (data['TaskID'] ?? data['taskId'])?.toString(),
+
+      taskStatus:
+      (data['TaskStatus'] ?? data['taskStatus'])?.toString(),
+
+      completionNotes:
+      (data['CompletionNotes'] ?? data['completionNotes'])?.toString(),
+
+      completionImageUrl:
+      (data['CompletionImageURL'] ?? data['completionImageUrl'])?.toString(),
+
+      completedAt:
+      parseDate(data['CompletedAt'] ?? data['completedAt']),
     );
   }
 }

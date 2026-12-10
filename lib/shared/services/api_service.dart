@@ -318,6 +318,62 @@ class ApiService {
 
 
   // ----------------------------------------------------
+  // OFFICER: VERIFY WORKER COMPLETION
+  // ----------------------------------------------------
+
+  static Future<Map<String, dynamic>> verifyWorkerTask({
+    required int reportId,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/reports/$reportId/verify'),
+      headers: headers,
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['report']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to verify completed work.',
+    );
+  }
+
+  // ----------------------------------------------------
+  // OFFICER: REQUEST WORKER TO DO THE WORK AGAIN
+  // ----------------------------------------------------
+
+  static Future<Map<String, dynamic>> requestWorkerRework({
+    required int reportId,
+    required String reason,
+  }) async {
+    final headers = await _headers();
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/api/reports/$reportId/request-rework'),
+      headers: headers,
+      body: jsonEncode({
+        'reason': reason,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['report']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to request rework.',
+    );
+  }
+
+
+
+  // ----------------------------------------------------
   // NOTIFICATIONS
   // ----------------------------------------------------
 

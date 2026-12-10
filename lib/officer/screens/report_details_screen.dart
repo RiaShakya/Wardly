@@ -59,6 +59,20 @@ String detailText(String english) {
     'रिपोर्ट र कामदार सफलतापूर्वक अपडेट भए',
     'Report is already closed': 'रिपोर्ट पहिले नै बन्द गरिएको छ',
     'Currently Assigned Worker': 'हाल नियुक्त गरिएको कामदार',
+    'Worker Completion Review': 'कामदारको कार्य समीक्षा',
+    'Completion Notes': 'काम सम्पन्न विवरण',
+    'Completion Photo': 'काम सम्पन्न फोटो',
+    'Completed On': 'सम्पन्न मिति',
+    'No completion notes provided': 'काम सम्पन्न विवरण उपलब्ध छैन',
+    'Verify Work': 'काम प्रमाणित गर्नुहोस्',
+    'Do Again': 'पुनः काम गर्नुहोस्',
+    'Enter reason for rework': 'पुनः काम गर्नुपर्ने कारण लेख्नुहोस्',
+    'Submit Rework Request': 'पुनः कामको अनुरोध पठाउनुहोस्',
+    'Work verified successfully': 'काम सफलतापूर्वक प्रमाणित भयो',
+    'Rework request sent successfully': 'पुनः कामको अनुरोध पठाइयो',
+    'Cancel': 'रद्द गर्नुहोस्',
+    'Please enter a reason': 'कृपया कारण लेख्नुहोस्',
+    'Awaiting Officer Verification': 'अधिकारीको प्रमाणीकरण पर्खँदै',
   };
 
   return translations[english] ?? english;
@@ -103,7 +117,6 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
   final List<String> statusOptions = [
     'Pending',
     'In Progress',
-    'Resolved',
   ];
 
   @override
@@ -119,9 +132,7 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
     await reportService.getReportDetails(widget.reportId);
 
     if (!remarksLoaded) {
-      currentStatus = statusOptions.contains(report.status)
-          ? report.status
-          : 'Pending';
+      currentStatus = report.status;
 
       originalStatus = currentStatus;
       originalRemarks = report.officerRemarks;
@@ -267,6 +278,354 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
         setState(() {
           isSaving = false;
         });
+      }
+    }
+  }
+
+  Future<void> verifyWorkerTask() async {
+    if (isSaving) return;
+
+    setState(() => isSaving = true);
+
+    try {
+      await ApiService.verifyWorkerTask(
+        reportId: int.parse(widget.reportId),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(detailText('Work verified successfully')),
+          backgroundColor: detailGreen,
+        ),
+      );
+
+      refreshReport();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.toString().replaceFirst('Exception: ', ''),
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  Widget buildWorkerCompletionReview({
+    required ReportModel report,
+    required Color cardColor,
+    required Color textColor,
+    required Color mutedColor,
+    required Color borderColor,
+    required bool isDark,
+  }) {
+    final notes = report.completionNotes?.trim() ?? '';
+    final imageUrl = report.completionImageUrl?.trim() ?? '';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.fact_check_outlined,
+                color: detailGreen,
+                size: 21,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  detailText('Worker Completion Review'),
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 9,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF2DE),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.pending_actions,
+                  color: Color(0xFFD18A24),
+                  size: 17,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    detailText('Awaiting Officer Verification'),
+                    style: const TextStyle(
+                      color: Color(0xFFD18A24),
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          Text(
+            detailText('Completion Notes'),
+            style: TextStyle(
+              color: textColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
+          Text(
+            notes.isNotEmpty
+                ? notes
+                : detailText('No completion notes provided'),
+            style: TextStyle(
+              color: mutedColor,
+              fontSize: 12,
+              height: 1.6,
+            ),
+          ),
+
+          if (report.completedAt != null) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: detailGreen,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${detailText('Completed On')}: '
+                      '${formatDate(report.completedAt)}',
+                  style: TextStyle(
+                    color: mutedColor,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ],
+
+          if (imageUrl.isNotEmpty) ...[
+            const SizedBox(height: 18),
+
+            Text(
+              detailText('Completion Photo'),
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.network(
+                imageUrl,
+                width: double.infinity,
+                height: 210,
+                fit: BoxFit.cover,
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+
+                  return const SizedBox(
+                    height: 210,
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        color: detailGreen,
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    height: 150,
+                    color: isDark
+                        ? Colors.black12
+                        : const Color(0xFFE9EFEA),
+                    child: const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        size: 40,
+                        color: detailMuted,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 22),
+
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton.icon(
+              onPressed: isSaving ? null : verifyWorkerTask,
+              icon: const Icon(Icons.verified_outlined),
+              label: Text(detailText('Verify Work')),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: detailGreen,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: OutlinedButton.icon(
+              onPressed: isSaving ? null : requestWorkerRework,
+              icon: const Icon(Icons.replay_rounded),
+              label: Text(detailText('Do Again')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red.shade700,
+                side: BorderSide(color: Colors.red.shade300),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+
+          if (isSaving) ...[
+            const SizedBox(height: 12),
+            const Center(
+              child: CircularProgressIndicator(
+                color: detailGreen,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> requestWorkerRework() async {
+    final reasonController = TextEditingController();
+
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(detailText('Do Again')),
+          content: TextField(
+            controller: reasonController,
+            maxLines: 4,
+            decoration: InputDecoration(
+              hintText: detailText('Enter reason for rework'),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(detailText('Cancel')),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: detailGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final value = reasonController.text.trim();
+
+                if (value.isEmpty) return;
+
+                Navigator.pop(dialogContext, value);
+              },
+              child: Text(detailText('Submit Rework Request')),
+            ),
+          ],
+        );
+      },
+    );
+
+    reasonController.dispose();
+
+    if (reason == null || reason.trim().isEmpty) return;
+    if (!mounted || isSaving) return;
+
+    setState(() => isSaving = true);
+
+    try {
+      await ApiService.requestWorkerRework(
+        reportId: int.parse(widget.reportId),
+        reason: reason.trim(),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            detailText('Rework request sent successfully'),
+          ),
+          backgroundColor: detailGreen,
+        ),
+      );
+
+      remarksController.text = reason.trim();
+      refreshReport();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.toString().replaceFirst('Exception: ', ''),
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
       }
     }
   }
@@ -961,11 +1320,22 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                               borderColor: borderColor,
                               isDark: isDark,
                               reportClosed: reportClosed,
-                              assignedWorkerName:
-                              report.assignedWorkerName,
-                              assignedWorkerEmail:
-                              report.assignedWorkerEmail,
+                              assignedWorkerName: report.assignedWorkerName,
+                              assignedWorkerEmail: report.assignedWorkerEmail,
                             ),
+
+                            if (report.taskStatus == 'Completed - Awaiting Verification') ...[
+                              const SizedBox(height: 23),
+
+                              buildWorkerCompletionReview(
+                                report: report,
+                                cardColor: cardColor,
+                                textColor: textColor,
+                                mutedColor: mutedColor,
+                                borderColor: borderColor,
+                                isDark: isDark,
+                              ),
+                            ],
 
                             const SizedBox(height: 23),
 
@@ -1017,9 +1387,34 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                                         ),
                                       ),
                                     ),
-                                    child: DropdownButtonHideUnderline(
+                                    child: reportClosed
+                                        ? Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              detailText(currentStatus),
+                                              style: TextStyle(
+                                                color: statusColor,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.lock_outline_rounded,
+                                            color: statusColor,
+                                            size: 18,
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                        : DropdownButtonHideUnderline(
                                       child: DropdownButton<String>(
-                                        value: currentStatus,
+                                        value: statusOptions.contains(currentStatus)
+                                            ? currentStatus
+                                            : 'Pending',
                                         isExpanded: true,
                                         dropdownColor: cardColor,
                                         icon: Icon(
@@ -1034,12 +1429,10 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
                                         items: statusOptions.map((status) {
                                           return DropdownMenuItem<String>(
                                             value: status,
-                                            child: Text(
-                                              detailText(status),
-                                            ),
+                                            child: Text(detailText(status)),
                                           );
                                         }).toList(),
-                                        onChanged: isSaving || reportClosed
+                                        onChanged: isSaving
                                             ? null
                                             : (value) {
                                           if (value != null) {

@@ -56,16 +56,27 @@ async function notifySafely(notification) {
 }
 
 // Returns the latest assigned worker with each report.
+
 const reportWithWorkerSql = `
   SELECT
     r.*,
     assignedWorker.WorkerID AS AssignedWorkerID,
     assignedWorker.AssignedWorkerName,
-    assignedWorker.AssignedWorkerEmail
+    assignedWorker.AssignedWorkerEmail,
+    assignedWorker.TaskID,
+    assignedWorker.TaskStatus,
+    assignedWorker.CompletionNotes,
+    assignedWorker.CompletionImageURL,
+    assignedWorker.CompletedAt
   FROM Reports r
   OUTER APPLY (
     SELECT TOP 1
+      wt.TaskID,
       wt.WorkerID,
+      wt.Status AS TaskStatus,
+      wt.CompletionNotes,
+      wt.CompletionImageURL,
+      wt.CompletedAt,
       worker.FullName AS AssignedWorkerName,
       worker.Email AS AssignedWorkerEmail
     FROM WorkerTasks wt
@@ -75,6 +86,7 @@ const reportWithWorkerSql = `
     ORDER BY wt.AssignedAt DESC, wt.TaskID DESC
   ) assignedWorker
 `;
+
 
 // --------------------------------------------------
 // CITIZEN: SUBMIT A REPORT
@@ -356,7 +368,7 @@ router.put('/:id/status', verifyToken, async (req, res) => {
       });
     }
 
-    const allowedStatuses = ['Pending', 'In Progress', 'Resolved'];
+const allowedStatuses = ['Pending', 'In Progress'];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
@@ -554,30 +566,6 @@ router.put('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
-    // A report can only be resolved after a worker task is completed.
-    if (finalStatus === 'Resolved') {
-      const taskResult = await new sql.Request(transaction)
-        .input('reportId', sql.BigInt, reportId)
-        .query(`
-          SELECT TOP 1 TaskID
-          FROM WorkerTasks
-          WHERE ReportID = @reportId
-            AND LOWER(Status) IN ('completed', 'task completed')
-          ORDER BY CompletedAt DESC, TaskID DESC
-        `);
-
-      if (taskResult.recordset.length === 0) {
-        await transaction.rollback();
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message:
-            'This report cannot be resolved until its worker task is completed.',
-        });
-      }
-    }
-
     const updateResult = await new sql.Request(transaction)
       .input('reportId', sql.BigInt, reportId)
       .input('officerId', sql.NVarChar(128), getUid(req))
@@ -668,5 +656,436 @@ router.put('/:id/status', verifyToken, async (req, res) => {
     });
   }
 });
+
+
+// --------------------------------------------------
+// OFFICER: VERIFY COMPLETED WORK
+// PUT /api/reports/:id/verify
+// --------------------------------------------------
+
+router.put('/:id/verify', verifyToken, async (req, res) => {
+  let transaction;
+  let transactionStarted = false;
+
+  try {
+    const officer = await getApprovedOfficer(getUid(req));
+
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'An approved Officer account is required.',
+      });
+    }
+
+    const reportId = Number(req.params.id);
+
+    if (!Number.isInteger(reportId) || reportId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid report ID.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    transactionStarted = true;
+
+    const reportResult = await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT *
+        FROM Reports WITH (UPDLOCK, HOLDLOCK)
+        WHERE ReportID = @reportId
+      `);
+
+    if (reportResult.recordset.length === 0) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(404).json({
+        success: false,
+        message: 'Report not found.',
+      });
+    }
+
+    const report = reportResult.recordset[0];
+
+    if (!isReportInOfficerWard(report, officer)) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot verify reports outside your ward.',
+      });
+    }
+
+    if (
+      ['resolved', 'rejected'].includes(
+        String(report.Status).toLowerCase()
+      )
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'This report is already closed.',
+      });
+    }
+
+    // Lock and retrieve the latest worker task.
+    const taskResult = await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT TOP 1
+          wt.TaskID,
+          wt.WorkerID,
+          wt.Status,
+          worker.Municipality AS WorkerMunicipality,
+          worker.WardNumber AS WorkerWardNumber
+        FROM WorkerTasks wt WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN Users worker
+          ON worker.FirebaseUID = wt.WorkerID
+        WHERE wt.ReportID = @reportId
+        ORDER BY wt.AssignedAt DESC, wt.TaskID DESC
+      `);
+
+    if (taskResult.recordset.length === 0) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'No worker task has been assigned to this report.',
+      });
+    }
+
+    const task = taskResult.recordset[0];
+
+    if (
+      String(task.WorkerMunicipality || '').trim().toLowerCase() !==
+        String(officer.Municipality || '').trim().toLowerCase() ||
+      String(task.WorkerWardNumber) !== String(officer.WardNumber)
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(403).json({
+        success: false,
+        message: 'This worker does not belong to your ward.',
+      });
+    }
+
+    if (
+      String(task.Status).toLowerCase() !==
+      'completed - awaiting verification'
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'The worker has not submitted work for verification.',
+      });
+    }
+
+    // Verify the worker task.
+    await new sql.Request(transaction)
+      .input('taskId', sql.BigInt, task.TaskID)
+      .query(`
+        UPDATE WorkerTasks
+        SET Status = 'Verified'
+        WHERE TaskID = @taskId
+      `);
+
+    // Resolve the report only after successful verification.
+    await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .input('officerId', sql.NVarChar(128), getUid(req))
+      .query(`
+        UPDATE Reports
+        SET
+          Status = 'Resolved',
+          AssignedOfficerID = @officerId,
+          UpdatedAt = SYSUTCDATETIME()
+        WHERE ReportID = @reportId
+      `);
+
+    await transaction.commit();
+    transactionStarted = false;
+
+    // Notify the worker.
+    await notifySafely({
+      recipientId: task.WorkerID,
+      title: 'Work Verified',
+      message: `Your completed work for report "${report.Title}" has been verified.`,
+      type: 'WORKER_TASK_VERIFIED',
+      relatedId: reportId,
+    });
+
+    // Notify the citizen.
+    await notifySafely({
+      recipientId: report.CitizenID,
+      title: 'Report Resolved',
+      message: `The completed work for your report "${report.Title}" has been verified. Your report is now resolved.`,
+      type: 'REPORT_STATUS_UPDATED',
+      relatedId: reportId,
+    });
+
+    const updatedResult = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        ${reportWithWorkerSql}
+        WHERE r.ReportID = @reportId
+      `);
+
+    return res.json({
+      success: true,
+      message: 'Worker task verified and report resolved successfully.',
+      report: updatedResult.recordset[0],
+    });
+  } catch (error) {
+    if (transactionStarted && transaction) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error('Verify rollback error:', rollbackError.message);
+      }
+    }
+
+    console.error('Verify worker task error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to verify completed work.',
+    });
+  }
+});
+
+
+// --------------------------------------------------
+// OFFICER: REQUEST WORKER TO DO THE WORK AGAIN
+// PUT /api/reports/:id/request-rework
+// --------------------------------------------------
+
+router.put('/:id/request-rework', verifyToken, async (req, res) => {
+  let transaction;
+  let transactionStarted = false;
+
+  try {
+    const officer = await getApprovedOfficer(getUid(req));
+
+    if (!officer) {
+      return res.status(403).json({
+        success: false,
+        message: 'An approved Officer account is required.',
+      });
+    }
+
+    const reportId = Number(req.params.id);
+    const reason = String(req.body.reason || '').trim();
+
+    if (!Number.isInteger(reportId) || reportId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid report ID.',
+      });
+    }
+
+    if (!reason) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a reason for requesting rework.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    transactionStarted = true;
+
+    const reportResult = await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT *
+        FROM Reports WITH (UPDLOCK, HOLDLOCK)
+        WHERE ReportID = @reportId
+      `);
+
+    if (reportResult.recordset.length === 0) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(404).json({
+        success: false,
+        message: 'Report not found.',
+      });
+    }
+
+    const report = reportResult.recordset[0];
+
+    if (!isReportInOfficerWard(report, officer)) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot request rework for reports outside your ward.',
+      });
+    }
+
+    if (
+      ['resolved', 'rejected'].includes(
+        String(report.Status).toLowerCase()
+      )
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'This report is already closed.',
+      });
+    }
+
+    const taskResult = await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        SELECT TOP 1
+          wt.TaskID,
+          wt.WorkerID,
+          wt.Status,
+          worker.Municipality AS WorkerMunicipality,
+          worker.WardNumber AS WorkerWardNumber
+        FROM WorkerTasks wt WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN Users worker
+          ON worker.FirebaseUID = wt.WorkerID
+        WHERE wt.ReportID = @reportId
+        ORDER BY wt.AssignedAt DESC, wt.TaskID DESC
+      `);
+
+    if (taskResult.recordset.length === 0) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'No worker task has been assigned to this report.',
+      });
+    }
+
+    const task = taskResult.recordset[0];
+
+    if (
+      String(task.WorkerMunicipality || '').trim().toLowerCase() !==
+        String(officer.Municipality || '').trim().toLowerCase() ||
+      String(task.WorkerWardNumber) !== String(officer.WardNumber)
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(403).json({
+        success: false,
+        message: 'This worker does not belong to your ward.',
+      });
+    }
+
+    if (
+      String(task.Status).toLowerCase() !==
+      'completed - awaiting verification'
+    ) {
+      await transaction.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: 'Only completed work awaiting verification can be sent back.',
+      });
+    }
+
+    // Return the task to Assigned so the worker can work on it again.
+    // Clear the old completion evidence so the next submission is fresh.
+    await new sql.Request(transaction)
+      .input('taskId', sql.BigInt, task.TaskID)
+      .query(`
+        UPDATE WorkerTasks
+        SET
+          Status = 'Assigned',
+          CompletionNotes = NULL,
+          CompletionImageURL = NULL,
+          CompletedAt = NULL
+        WHERE TaskID = @taskId
+      `);
+
+    // Keep the report in progress.
+    await new sql.Request(transaction)
+      .input('reportId', sql.BigInt, reportId)
+      .input('officerId', sql.NVarChar(128), getUid(req))
+      .input('reason', sql.NVarChar(sql.MAX), reason)
+      .query(`
+        UPDATE Reports
+        SET
+          Status = 'In Progress',
+          OfficerRemarks = @reason,
+          AssignedOfficerID = @officerId,
+          UpdatedAt = SYSUTCDATETIME()
+        WHERE ReportID = @reportId
+      `);
+
+    await transaction.commit();
+    transactionStarted = false;
+
+    // Notify the worker with the officer's reason.
+    await notifySafely({
+      recipientId: task.WorkerID,
+      title: 'Work Requires Revisions',
+      message: `Your work for report "${report.Title}" needs to be done again. Officer's remarks: ${reason}`,
+      type: 'WORKER_TASK_REWORK',
+      relatedId: reportId,
+    });
+
+    // Notify the citizen that the work is being reviewed again.
+    await notifySafely({
+      recipientId: report.CitizenID,
+      title: 'Report Work Needs Improvement',
+      message: `The submitted work for your report "${report.Title}" needs further attention. The report remains in progress.`,
+      type: 'REPORT_STATUS_UPDATED',
+      relatedId: reportId,
+    });
+
+    const updatedResult = await pool.request()
+      .input('reportId', sql.BigInt, reportId)
+      .query(`
+        ${reportWithWorkerSql}
+        WHERE r.ReportID = @reportId
+      `);
+
+    return res.json({
+      success: true,
+      message: 'Work returned to the worker for revision.',
+      report: updatedResult.recordset[0],
+    });
+  } catch (error) {
+    if (transactionStarted && transaction) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error('Rework rollback error:', rollbackError.message);
+      }
+    }
+
+    console.error('Request worker rework error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to request worker rework.',
+    });
+  }
+});
+
 
 module.exports = router;
