@@ -11,7 +11,8 @@ class WorkerLoginScreen extends StatefulWidget {
   const WorkerLoginScreen({super.key});
 
   @override
-  State<WorkerLoginScreen> createState() => _WorkerLoginScreenState();
+  State<WorkerLoginScreen> createState() =>
+      _WorkerLoginScreenState();
 }
 
 class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
@@ -51,55 +52,82 @@ class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final credential =
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      // STEP 1: Sign in using Firebase Authentication.
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      if (credential.user == null) {
+      final firebaseUser = credential.user;
+
+      if (firebaseUser == null) {
         throw Exception('Unable to sign in.');
       }
 
+      // STEP 2: Refresh the Firebase authentication token.
+      await firebaseUser.getIdToken(true);
+
+      // STEP 3: Retrieve the worker profile from SQL Server.
       final response = await ApiService.getMyProfile();
 
-      final workerData = response['user'] ??
-          response['profile'] ??
-          response['data'] ??
-          response;
+      debugPrint('========== WORKER PROFILE DEBUG ==========');
+      debugPrint('Firebase UID: ${firebaseUser.uid}');
+      debugPrint('API response: $response');
+
+      // STEP 4: Extract the user profile.
+      final dynamic workerData =
+          response['user'] ??
+              response['profile'] ??
+              response['data'];
 
       if (workerData is! Map) {
-        throw Exception('Worker profile not found.');
+        throw Exception(
+          'The backend did not return a valid worker profile.',
+        );
       }
 
+      debugPrint('Worker data: $workerData');
+
+      // STEP 5: Check the user's role.
       final role = (workerData['Role'] ??
           workerData['role'] ??
           '')
           .toString()
+          .trim()
           .toLowerCase();
 
-      if (role != 'worker') {
+      if (role != 'worker' && role != 'field worker') {
         await FirebaseAuth.instance.signOut();
+
         throw Exception(
           'This account is not registered as a worker.',
         );
       }
 
+      // STEP 6: Check worker approval.
       final approvedValue =
-          workerData['Approved'] ?? workerData['approved'];
+          workerData['Approved'] ??
+              workerData['approved'];
 
-      final isApproved = approvedValue == true ||
-          approvedValue == 1 ||
-          approvedValue?.toString().toLowerCase() == 'true' ||
-          approvedValue?.toString() == '1';
+      final isApproved =
+          approvedValue == true ||
+              approvedValue == 1 ||
+              approvedValue?.toString().toLowerCase() == 'true' ||
+              approvedValue?.toString() == '1';
 
       if (!isApproved) {
         await FirebaseAuth.instance.signOut();
+
         throw Exception(
           'Your worker account is waiting for approval.',
         );
       }
 
+      debugPrint('Worker login successful.');
+      debugPrint('==========================================');
+
+      // STEP 7: Open the worker dashboard.
       if (!mounted) return;
 
       Navigator.pushReplacement(
@@ -125,6 +153,8 @@ class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
 
       _showMessage(message);
     } catch (e) {
+      debugPrint('WORKER LOGIN ERROR: $e');
+
       _showMessage(
         e.toString().replaceFirst('Exception: ', ''),
       );
@@ -150,7 +180,9 @@ class _WorkerLoginScreenState extends State<WorkerLoginScreen> {
 
       _showMessage('Password reset email sent.');
     } on FirebaseAuthException catch (e) {
-      _showMessage(e.message ?? 'Could not send reset email.');
+      _showMessage(
+        e.message ?? 'Could not send reset email.',
+      );
     }
   }
 

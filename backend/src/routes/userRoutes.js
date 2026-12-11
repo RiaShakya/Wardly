@@ -242,7 +242,65 @@ router.post('/register-officer-profile', verifyToken, async (req, res) => {
 
 // ==================================================
 // GET LOGGED-IN USER PROFILE
+// GET /api/users/me
 // ==================================================
+
+router.get('/me', verifyToken, async (req, res) => {
+  try {
+    const firebaseUID = req.user?.uid;
+
+    if (!firebaseUID) {
+      return res.status(401).json({
+        success: false,
+        message: 'Firebase user ID not found.',
+      });
+    }
+
+    const pool = await connectDB();
+
+    const result = await pool.request()
+      .input('FirebaseUID', sql.NVarChar(128), firebaseUID)
+      .query(`
+        SELECT
+          FirebaseUID,
+          FullName,
+          Email,
+          Phone,
+          Role,
+          Municipality,
+          WardNumber,
+          Address,
+          Approved,
+          CreatedAt,
+          UpdatedAt
+        FROM dbo.Users
+        WHERE FirebaseUID = @FirebaseUID
+      `);
+
+    if (result.recordset.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'User profile not found in SQL Server.',
+      });
+    }
+
+    const user = result.recordset[0];
+
+    return res.status(200).json({
+      success: true,
+      user: user,
+    });
+
+  } catch (error) {
+    console.error('Get profile SQL error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve user profile.',
+      error: error.message,
+    });
+  }
+});
 
 router.get('/me', verifyToken, async (req, res) => {
   try {
